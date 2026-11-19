@@ -1,28 +1,51 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Upload } from "lucide-react";
+import { Sparkles, Upload } from "lucide-react";
 import { ClassPageHeader } from "@/components/shared/ClassPageHeader";
 import { Button } from "@/components/ui/button";
 import { QuizList } from "@/features/quizzes/quiz-list";
+import { QuizBlueprintModal } from "@/features/quizzes/quiz-blueprint-modal";
 
 export default function QuizzesPage() {
   const { id } = useParams<{ id: string }>();
+  const [isBlueprintOpen, setIsBlueprintOpen] = React.useState(false);
+
   return (
-    <div className="space-y-5">
+    <div className="flex flex-1 flex-col">
       <ClassPageHeader
         title="Quizzes"
-        subtitle="Import from Excel, then review, approve and export."
+        subtitle="Generate standardized assessments from Question Bank blueprint matrix or import from Excel."
         actions={
-          <Button asChild variant="outline">
-            <Link href={`/teacher/class/${id}/quizzes/import`}>
-              <Upload /> Import quiz
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => setIsBlueprintOpen(true)}
+              variant="outline"
+              className="h-9 gap-1.5 border-white bg-white px-3.5 text-[var(--brand-ink)] hover:bg-[#E5EFF8] hover:text-[var(--brand-ink)]"
+            >
+              <Sparkles className="h-4 w-4" /> Generate Quiz (AI Blueprint)
+            </Button>
+            <Button
+              asChild
+              variant="outline"
+              className="h-9 gap-1.5 border-white/25 bg-transparent px-3.5 text-white hover:bg-white/10 hover:text-white"
+            >
+              <Link href={`/teacher/class/${id}/quizzes/import`}>
+                <Upload className="h-4 w-4" /> Import quiz
+              </Link>
+            </Button>
+          </div>
         }
       />
       <QuizList classId={id} />
+
+      <QuizBlueprintModal
+        open={isBlueprintOpen}
+        classId={id}
+        onClose={() => setIsBlueprintOpen(false)}
+      />
     </div>
   );
 }

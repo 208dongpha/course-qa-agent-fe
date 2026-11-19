@@ -11,55 +11,20 @@ import {
 import { paginate } from "@/lib/pagination";
 import { AdminPageShell, ADMIN_CARD } from "@/components/shared/AdminPageShell";
 import { AppSelect } from "@/components/ui/app-select";
-
-const PAGE_SIZE = 10;
+import { Pagination } from "@/components/ui/pagination";
 
 const STATUS_DOT: Record<string, string> = {
   sent: "bg-[#4B9E76]",
   pending: "bg-[#B4881F]",
   failed: "bg-[#C4644C]",
+  dry_run: "bg-[#6F6F6F]",
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  dry_run: "dry run",
 };
 
 type Tab = "imports" | "emails";
-
-function Pager({
-  page,
-  pageCount,
-  total,
-  onChange,
-}: {
-  page: number;
-  pageCount: number;
-  total: number;
-  onChange: (page: number) => void;
-}) {
-  if (total === 0) return null;
-  return (
-    <div className="flex items-center justify-between border-t border-[#DADADA] px-5 py-3 text-[12px] text-[#5A5A5A]">
-      <span>
-        Page {page} of {pageCount} - {total} entries
-      </span>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => onChange(page - 1)}
-          disabled={page <= 1}
-          className="rounded-md border border-[#DADADA] bg-white px-3 py-1.5 font-semibold text-[#111111] hover:bg-[#F7F7F7] disabled:opacity-40"
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          onClick={() => onChange(page + 1)}
-          disabled={page >= pageCount}
-          className="rounded-md border border-[#DADADA] bg-white px-3 py-1.5 font-semibold text-[#111111] hover:bg-[#F7F7F7] disabled:opacity-40"
-        >
-          Next
-        </button>
-      </div>
-    </div>
-  );
-}
 
 /**
  * History - read-only records of bulk imports and sent email.
@@ -141,9 +106,9 @@ export default function AdminHistoryPage() {
     }
   }
 
-  const importList = paginate(batches, importPage, PAGE_SIZE);
-  const importRows = paginate(selected?.rows ?? [], detailPage, PAGE_SIZE);
-  const emailList = paginate(emails, emailPage, PAGE_SIZE);
+  const importList = paginate(batches, importPage);
+  const importRows = paginate(selected?.rows ?? [], detailPage);
+  const emailList = paginate(emails, emailPage);
 
   return (
     <AdminPageShell
@@ -217,7 +182,7 @@ export default function AdminHistoryPage() {
                 </tbody>
               </table>
             )}
-            <Pager page={importList.page} pageCount={importList.pageCount} total={batches.length} onChange={setImportPage} />
+            <Pagination page={importList.page} pageCount={importList.pageCount} total={batches.length} onChange={setImportPage} itemLabel="imports" />
             {selected && (
               <div className="border-t border-[#DADADA] px-5 py-4">
                 <h3 className="text-[13.5px] font-bold text-[#111111] mb-3">{selected.filename} - row report</h3>
@@ -257,7 +222,7 @@ export default function AdminHistoryPage() {
                       ))}
                     </tbody>
                   </table>
-                  <Pager page={importRows.page} pageCount={importRows.pageCount} total={selected.rows.length} onChange={setDetailPage} />
+                  <Pagination page={importRows.page} pageCount={importRows.pageCount} total={selected.rows.length} onChange={setDetailPage} itemLabel="rows" />
                 </div>
                 <p className="text-[12px] text-[#5A5A5A] mt-2">Passwords are generated and emailed per account - they never appear here (AC-07).</p>
               </div>
@@ -322,7 +287,7 @@ export default function AdminHistoryPage() {
                       <td className="px-5 py-3">
                         <span className="flex items-center gap-2 text-[12.5px] text-[#111111]">
                           <span className={`w-2 h-2 rounded-full ${STATUS_DOT[e.status] ?? "bg-slate-400"}`} />
-                          {e.status}
+                          {STATUS_LABEL[e.status] ?? e.status}
                         </span>
                       </td>
                       <td className="px-5 py-3 text-[12.5px] text-[#5A5A5A] max-w-[220px] truncate" title={e.last_error}>{e.last_error || "-"}</td>
@@ -338,7 +303,7 @@ export default function AdminHistoryPage() {
                 )}
               </tbody>
             </table>
-            <Pager page={emailList.page} pageCount={emailList.pageCount} total={emails.length} onChange={setEmailPage} />
+            <Pagination page={emailList.page} pageCount={emailList.pageCount} total={emails.length} onChange={setEmailPage} itemLabel="emails" />
           </div>
         </>
       )}

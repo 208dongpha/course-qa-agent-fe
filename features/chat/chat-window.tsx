@@ -7,16 +7,28 @@ import type { AnswerFeedback as Feedback } from './api';
 import { ChatInput } from './chat-input';
 import { ChatScrollArea } from './chat-scroll-area';
 import { SuggestedQuestions } from './suggested-questions';
+import { WebConsentPrompt } from './web-consent-prompt';
+import {
+  applyWebConsentEvent,
+  createWebConsentBubble,
+  upsertMessageById,
+  upsertMessageForSession,
+  type WebConsentBubble,
+} from './consent-stream';
+import {
+  adoptConsentSessionKey,
+  buildStreamTranscript,
+} from './consent-race';
 import { AskTeacherButton } from '@/features/tickets/ask-teacher-button';
 import { associatedQuestion } from '@/features/tickets/associated-question';
 import { useChatStream } from '@/hooks/use-chat-stream';
 import { getSessionDetail } from '@/features/history/api';
-import { getChatQuota, type ChatQuota } from './api';
+import { decideWebConsent, getChatQuota, streamWebConsent, type ChatQuota } from './api';
 import { mapHistoryCitation, mergeCitation, uniqueCitations } from '@/lib/citations';
 import type { ChatMessageItem } from '@/features/history/types';
-import { History, Loader2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { History, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ChatCitation, ChatProgressStage } from '@/lib/sse';
+import type { ChatCitation, ChatConsentOffer, ChatProgressStage } from '@/lib/sse';
 
 // Define message type
 type Message = {
@@ -53,6 +65,8 @@ type StreamContext = {
   baseMessages: Message[];
   userMessage: Message;
   answer: Message;
+  /** Web answers accepted while this turn is still the live stream. */
+  webMessages: Message[];
   completed: boolean;
 };
 
@@ -77,7 +91,7 @@ type SelectionAction = {
 };
 
 function transcriptForContext(context: StreamContext): Message[] {
-  return [...context.baseMessages, context.userMessage, context.answer];
+  return buildStreamTranscript(context);
 }
 
 // Initialize chat state
@@ -111,8 +125,6 @@ export function ChatWindow({
   onOpenSession,
   onNewChat,
   onOpenHistory,
-  historyCollapsed = false,
-  onToggleHistory,
   canOpenTicket = false,
 }: {
   classId: string;
@@ -127,10 +139,6 @@ export function ChatWindow({
   onNewChat?: () => void;
   /** Mobile only: opens the chat-history drawer (the panel is hidden < md). */
   onOpenHistory?: () => void;
-  /** Desktop only: whether the chat-history column is currently collapsed away. */
-  historyCollapsed?: boolean;
-  /** Desktop only: collapses or restores the chat-history column. */
-  onToggleHistory?: () => void;
   /** Student chat can open a teacher ticket for a completed answer. */
   canOpenTicket?: boolean;
 }) {
@@ -139,6 +147,10 @@ export function ChatWindow({
   const [quota, setQuota] = React.useState<ChatQuota | null>(null);
   const [isTyping, setIsTyping] = React.useState(false); // Waiting state for the first chunk (to show typing indicator)
   const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
+  const [pendingConsent, setPendingConsent] = React.useState<ChatConsentOffer | null>(null);
+  const [consentBusy, setConsentBusy] = React.useState(false);
+  const [webStreamingId, setWebStreamingId] = React.useState<string | null>(null);
+  const consentControllerRef = React.useRef<AbortController | null>(null);
 
   const refreshQuota = React.useCallback(() => {
     getChatQuota()
@@ -174,6 +186,18 @@ export function ChatWindow({
   React.useEffect(() => {
     currentKeyRef.current = currentKey;
   }, [currentKey]);
+
+  // A class change invalidates the consent stream; unmounting aborts it too so
+  // the backend releases the offer instead of leaving it processing.
+  React.useEffect(() => {
+    consentControllerRef.current?.abort();
+  }, [classId]);
+
+  React.useEffect(() => {
+    return () => {
+      consentControllerRef.current?.abort();
+    };
+  }, []);
 
   // Anchor to reference the bottom of the message list
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
@@ -258,6 +282,7 @@ export function ChatWindow({
       }
       const timer = setTimeout(() => {
         setMessages(INITIAL_MESSAGES);
+        setPendingConsent(null);
         setIsLoadingHistory(false);
       }, 0);
       return () => clearTimeout(timer);
@@ -290,6 +315,23 @@ export function ChatWindow({
         }));
 
         setMessages(loaded.length > 0 ? loaded : INITIAL_MESSAGES);
+        setPendingConsent(
+          detail.pending_consent
+            ? {
+                id: detail.pending_consent.id,
+                sessionId: detail.pending_consent.session_id,
+                scopeKind: detail.pending_consent.scope_kind,
+                question: detail.pending_consent.question,
+                queryScope: detail.pending_consent.query_scope,
+                conflictNote: detail.pending_consent.conflict_note ?? null,
+                conflictCitations: (detail.pending_consent.conflict_citations ?? []).map(
+                  mapHistoryCitation,
+                ),
+                expiresAt: detail.pending_consent.expires_at,
+                assistantMessageId: detail.pending_consent.assistant_message_id,
+              }
+            : null,
+        );
       })
       .catch((err) => {
         console.error('Failed to load session history:', err);
@@ -384,6 +426,22 @@ export function ChatWindow({
         ...message,
         suggestedQuestions: questions,
       }));
+    },
+    onConsent: (offer) => {
+      const context = streamContextRef.current;
+      if (!context || currentKeyRef.current !== context.key) return;
+      // The offer is persisted before `done`; adopt the real session now so an
+      // early accept can append to this live transcript instead of being lost.
+      const sessionKey = adoptConsentSessionKey(context.key, offer.sessionId, NEW_CHAT_KEY);
+      if (sessionKey !== context.key) {
+        context.key = sessionKey;
+        context.sessionId = offer.sessionId;
+        currentKeyRef.current = sessionKey;
+        setStreamSnapshot((snapshot) =>
+          snapshot ? { ...snapshot, key: sessionKey, sessionId: offer.sessionId } : snapshot,
+        );
+      }
+      setPendingConsent(offer);
     },
     onDone: (event) => {
       void refreshQuota();
@@ -486,6 +544,9 @@ export function ChatWindow({
       return;
     }
 
+    // A new question supersedes any pending consent offer for this conversation.
+    setPendingConsent(null);
+
     // 1. Append the user message and a pending AI message carrying the trace,
     //    so the reasoning steps are visible while the answer is produced.
     const key = activeSessionId ?? NEW_CHAT_KEY;
@@ -506,6 +567,7 @@ export function ChatWindow({
       baseMessages,
       userMessage: newUserMsg,
       answer: pendingAiMsg,
+      webMessages: [],
       completed: false,
     };
     setStreamSnapshot({
@@ -551,6 +613,7 @@ export function ChatWindow({
       baseMessages,
       userMessage,
       answer: retryAnswer,
+      webMessages: [],
       completed: false,
     };
     setStreamSnapshot({
@@ -564,6 +627,130 @@ export function ChatWindow({
     setIsTyping(true);
     streamActiveRef.current = true;
     sendMessage(failed.retryText);
+  };
+
+  const handleConsentDecline = async () => {
+    const target = pendingConsent;
+    if (!target || consentBusy) return;
+    setConsentBusy(true);
+    try {
+      await decideWebConsent(target.id, 'decline', classId, target.sessionId);
+      setPendingConsent((current) => (current?.id === target.id ? null : current));
+      toast.info('No web search was performed.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update web consent.');
+    } finally {
+      setConsentBusy(false);
+    }
+  };
+
+  const handleConsentAccept = async () => {
+    const target = pendingConsent;
+    if (!target || consentBusy) return;
+    setConsentBusy(true);
+
+    const bubbleId = nextMsgId();
+    const toMessage = (bubble: WebConsentBubble): Message => ({
+      id: bubble.id,
+      role: 'ai',
+      content: bubble.content,
+      citations: bubble.citations,
+      trace: bubble.trace,
+      traceStep: bubble.traceStep,
+      traceCompleted: bubble.traceCompleted,
+      isError: bubble.isError,
+      backendMessageId: bubble.backendMessageId,
+      canCreateFeedbackTicket: Boolean(bubble.backendMessageId),
+      originalQuestion: target.question,
+    });
+    let bubble = createWebConsentBubble(bubbleId);
+    const updateBubble = (next: WebConsentBubble) => {
+      bubble = next;
+      const message = toMessage(next);
+      const context = streamContextRef.current;
+      if (context && context.key === target.sessionId) {
+        context.webMessages = upsertMessageById(context.webMessages, message);
+      }
+      setMessages((previous) =>
+        upsertMessageForSession(previous, message, {
+          targetSessionId: target.sessionId,
+          currentSessionKey: currentKeyRef.current,
+        }),
+      );
+    };
+
+    // Show the separate web bubble and its Searching step immediately.
+    setWebStreamingId(bubbleId);
+    updateBubble(bubble);
+
+    const controller = new AbortController();
+    consentControllerRef.current = controller;
+    let completed = false;
+    try {
+      const outcome = await streamWebConsent(
+        target.id,
+        classId,
+        target.sessionId,
+        {
+          onProgress: (stage, message) =>
+            updateBubble(
+              applyWebConsentEvent(bubble, { type: 'progress', stage, message }),
+            ),
+          onToken: (text) =>
+            updateBubble(applyWebConsentEvent(bubble, { type: 'token', text })),
+          onRestart: () =>
+            updateBubble(applyWebConsentEvent(bubble, { type: 'restart' })),
+          onCitation: (citation) =>
+            updateBubble(
+              applyWebConsentEvent(bubble, { type: 'citation', citation }),
+            ),
+          onDone: (event) => {
+            completed = true;
+            updateBubble(applyWebConsentEvent(bubble, event));
+          },
+        },
+        controller.signal,
+      );
+
+      if (outcome.kind === 'json') {
+        if (!outcome.result.answer) {
+          throw new Error('The web answer was not available.');
+        }
+        completed = true;
+        updateBubble({
+          ...bubble,
+          content: outcome.result.answer,
+          citations: uniqueCitations(
+            (outcome.result.citations ?? []).map(mapHistoryCitation),
+          ),
+          traceCompleted: true,
+          backendMessageId: outcome.result.assistant_message_id ?? undefined,
+        });
+      }
+
+      if (!completed) {
+        throw new Error('The web answer stream ended unexpectedly.');
+      }
+
+      setPendingConsent((current) => (current?.id === target.id ? null : current));
+      if (currentKeyRef.current === target.sessionId) {
+        toast.success('Web search answer added separately below.');
+      } else {
+        toast.info('The web answer will appear when you return to that conversation.');
+      }
+    } catch (error) {
+      if (controller.signal.aborted || completed) return;
+      const message =
+        error instanceof Error ? error.message : 'Web search could not be completed.';
+      updateBubble(applyWebConsentEvent(bubble, { type: 'error', message }));
+      toast.error(message);
+    } finally {
+      if (consentControllerRef.current === controller) {
+        consentControllerRef.current = null;
+      }
+      setWebStreamingId((current) => (current === bubbleId ? null : current));
+      setConsentBusy(false);
+    }
   };
 
   const backgroundStream =
@@ -589,59 +776,53 @@ export function ChatWindow({
   return (
     <div className="flex flex-col h-full relative bg-white">
       {/* The transcript and history rail share the same soft header tint as the class tabs. */}
-      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-[#45698B] bg-[linear-gradient(112deg,#294D72_0%,#365F85_68%,#47759A_100%)] px-3 md:px-4">
-        {onOpenHistory && (
-          <button
-            type="button"
-            onClick={onOpenHistory}
-            title="Chat history"
-            aria-label="Open chat history"
-            className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:hidden"
-          >
-            <History className="h-4 w-4" />
-          </button>
-        )}
-        {onToggleHistory && (
-          <button
-            type="button"
-            onClick={onToggleHistory}
-            title={historyCollapsed ? 'Show chat history' : 'Hide chat history'}
-            aria-label={historyCollapsed ? 'Show chat history' : 'Hide chat history'}
-            aria-expanded={!historyCollapsed}
-            aria-controls="chat-history-panel"
-            className="-ml-1 hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:flex"
-          >
-            {historyCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
-        )}
-        <h1 className="truncate text-[13.5px] font-semibold text-white">Course AI Assistant</h1>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {quota?.limit != null && (
-            <span
-              className={`whitespace-nowrap text-[11px] font-bold ${
-                quota.remaining === 0 ? 'text-[#FCD9B6]' : 'text-[#DEE8F2]'
-              }`}
-              title={`${quota.remaining ?? 0} of ${quota.limit} questions left today`}
-            >
-              <span className="sm:hidden">
-                {quota.remaining ?? 0}/{quota.limit} left
-              </span>
-              <span className="hidden sm:inline">
-                {quota.remaining === 0
-                  ? 'Daily question limit reached'
-                  : `${quota.remaining ?? 0} of ${quota.limit} questions left today`}
-              </span>
-            </span>
-          )}
+      <header className="relative isolate flex h-[92px] shrink-0 flex-col justify-center overflow-hidden border-b border-[#45698B] bg-[linear-gradient(112deg,#294D72_0%,#365F85_68%,#47759A_100%)] px-4 py-3 sm:px-5 md:px-6">
+        <div className="relative z-10 flex flex-col gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="font-heading text-balance text-[21px] font-bold leading-tight tracking-tight text-white sm:text-[24px]">
+                Course AI Assistant
+              </h1>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {onOpenHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenHistory}
+                  title="Chat history"
+                  aria-label="Open chat history"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:hidden"
+                >
+                  <History className="h-4 w-4" />
+                </button>
+              )}
+              {quota?.limit != null && (
+                <span
+                  className={`whitespace-nowrap text-[11px] font-bold ${
+                    quota.remaining === 0 ? 'text-[#FCD9B6]' : 'text-[#DEE8F2]'
+                  }`}
+                  title={`${quota.remaining ?? 0} of ${quota.limit} questions left today`}
+                >
+                  <span className="sm:hidden">
+                    {quota.remaining ?? 0}/{quota.limit} left
+                  </span>
+                  <span className="hidden sm:inline">
+                    {quota.remaining === 0
+                      ? 'Daily question limit reached'
+                      : `${quota.remaining ?? 0} of ${quota.limit} questions left today`}
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+          <p className="max-w-4xl text-[13px] leading-relaxed text-[#DEE8F2] sm:text-[13.5px]">
+            Ask about this class&apos;s materials — every answer cites its source.
+          </p>
         </div>
       </header>
 
       {backgroundStream && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 md:px-4">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-muted/60 px-3 py-2 text-xs text-foreground md:px-4">
           <span className="truncate">
             AI is still answering in another conversation. You can go back to it.
           </span>
@@ -655,7 +836,7 @@ export function ChatWindow({
                   onNewChat?.();
                 }
               }}
-              className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-1 font-medium text-amber-900 transition-colors hover:bg-amber-100"
+              className="shrink-0 rounded-md border border-border bg-white px-2 py-1 font-medium text-foreground transition-colors hover:bg-muted"
             >
               Back to chat
             </button>
@@ -703,7 +884,9 @@ export function ChatWindow({
                 </div>
               ) : (
                 messages.map((msg, index) => {
-                  const isMessageStreaming = isStreaming && msg.id === activeStreamAnswerId;
+                  const isMessageStreaming =
+                    (isStreaming && msg.id === activeStreamAnswerId) ||
+                    msg.id === webStreamingId;
                   const isMessagePending = isTyping && msg.id === activeStreamAnswerId;
                   const ticketQuestion = canOpenTicket && msg.role === 'ai' && !msg.isError &&
                     !isMessageStreaming && !isMessagePending
@@ -768,6 +951,17 @@ export function ChatWindow({
                   />
               )}
 
+              {pendingConsent && (
+                <div className="mb-3">
+                  <WebConsentPrompt
+                    offer={pendingConsent}
+                    busy={consentBusy}
+                    onAccept={handleConsentAccept}
+                    onDecline={handleConsentDecline}
+                  />
+                </div>
+              )}
+
               {/* Empty div serving as an anchor for scrollIntoView */}
               <div className="h-20" aria-hidden="true" />
               <div ref={messagesEndRef} />
@@ -776,7 +970,7 @@ export function ChatWindow({
 
           {/* Full-width fade from the composer down, no side-edge fade. */}
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-24 bg-gradient-to-t from-white via-white/80 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-white to-transparent"
             aria-hidden="true"
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">

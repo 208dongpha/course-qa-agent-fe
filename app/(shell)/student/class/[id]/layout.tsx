@@ -51,8 +51,9 @@ export default function StudentClassWorkspaceLayout({
   const tabs: CourseTabItem[] = [
     { id: "overview", label: "Overview", href: `/student/class/${id}/overview` },
     { id: "syllabus", label: "Syllabus", href: `/student/class/${id}/syllabus` },
+    { id: "quizzes", label: "Quizzes", href: `/student/class/${id}/quizzes` },
     { id: "agent", label: "Q&A Chat", href: `/student/class/${id}/agent` },
-    { id: "tickets", label: "My Tickets", href: `/student/class/${id}/tickets` },
+    { id: "schedule", label: "Schedule", href: `/student/class/${id}/schedule` },
     { id: "members", label: "Members", href: `/student/class/${id}/members` },
   ];
 
@@ -74,11 +75,11 @@ export default function StudentClassWorkspaceLayout({
 
       {isAgentPage ? (
         <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
-          <PageContainer className="h-full pt-3 pb-3">{children}</PageContainer>
+          <PageContainer className="h-full pt-0 pb-0">{children}</PageContainer>
         </div>
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-          <PageContainer className="pt-3">{children}</PageContainer>
+          <PageContainer className="flex min-h-full flex-col pt-8 pb-0">{children}</PageContainer>
         </div>
       )}
     </div>
