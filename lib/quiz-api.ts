@@ -8,11 +8,26 @@ export type QuizImportIssue = {
   message: string;
 };
 
+export type QuizDifficulty =
+  | "NO_EXPERIENCE"
+  | "BASIC"
+  | "INTERMEDIATE"
+  | "ADVANCED"
+  | "EXPERT"
+  | "NOVICE"
+  | "BEGINNER"
+  | "COMPETENT"
+  | "PROFICIENT"
+  | "MASTER"
+  | "REMEMBER"
+  | "UNDERSTAND"
+  | "APPLY";
+
 export type QuizImportQuestion = {
   question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
   question: string;
   points: number;
-  difficulty: "REMEMBER" | "UNDERSTAND" | "APPLY";
+  difficulty: QuizDifficulty;
   explanation: string | null;
   rubric: string | null;
   source_reference: string | null;
@@ -32,7 +47,7 @@ export type QuizQuestion = {
   question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
   question: string;
   points: number;
-  difficulty: "REMEMBER" | "UNDERSTAND" | "APPLY";
+  difficulty: QuizDifficulty;
   order_index: number;
   explanation: string | null;
   rubric: string | null;
@@ -132,15 +147,7 @@ export type QuizQuestionInput = {
   question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
   question: string;
   points: number;
-  difficulty:
-    | "REMEMBER"
-    | "UNDERSTAND"
-    | "APPLY"
-    | "NOVICE"
-    | "BEGINNER"
-    | "COMPETENT"
-    | "PROFICIENT"
-    | "MASTER";
+  difficulty: QuizDifficulty;
   explanation: string | null;
   rubric: string | null;
   source_reference: string | null;

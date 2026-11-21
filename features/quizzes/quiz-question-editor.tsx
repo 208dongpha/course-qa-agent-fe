@@ -17,7 +17,31 @@ import type { QuizQuestion, QuizQuestionInput } from "@/lib/quiz-api";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"] as const;
 const TYPES = ["SINGLE_CHOICE", "MULTIPLE_CHOICE", "FILL_IN_BLANK"] as const;
-const LEVELS = ["REMEMBER", "UNDERSTAND", "APPLY"] as const;
+const SKILL_LEVELS = [
+  { key: "NO_EXPERIENCE", label: "No Experience" },
+  { key: "BASIC", label: "Basic" },
+  { key: "INTERMEDIATE", label: "Intermediate" },
+  { key: "ADVANCED", label: "Advanced" },
+  { key: "EXPERT", label: "Expert" },
+] as const;
+
+type LevelKey = (typeof SKILL_LEVELS)[number]["key"];
+
+const LEVEL_NORMALIZATION: Record<string, LevelKey> = {
+  NOVICE: "NO_EXPERIENCE",
+  REMEMBER: "NO_EXPERIENCE",
+  NO_EXPERIENCE: "NO_EXPERIENCE",
+  BEGINNER: "BASIC",
+  UNDERSTAND: "BASIC",
+  BASIC: "BASIC",
+  COMPETENT: "INTERMEDIATE",
+  APPLY: "INTERMEDIATE",
+  INTERMEDIATE: "INTERMEDIATE",
+  PROFICIENT: "ADVANCED",
+  ADVANCED: "ADVANCED",
+  MASTER: "EXPERT",
+  EXPERT: "EXPERT",
+};
 
 type OptionDraft = { option_text: string; is_correct: boolean };
 
@@ -25,7 +49,7 @@ type DraftState = {
   question_type: (typeof TYPES)[number];
   question: string;
   points: string;
-  difficulty: (typeof LEVELS)[number];
+  difficulty: LevelKey;
   explanation: string;
   rubric: string;
   source_reference: string;
@@ -39,7 +63,7 @@ function toDraft(question: QuizQuestion | null): DraftState {
       question_type: "SINGLE_CHOICE",
       question: "",
       points: "1",
-      difficulty: "REMEMBER",
+      difficulty: "NO_EXPERIENCE",
       explanation: "",
       rubric: "",
       source_reference: "",
@@ -50,11 +74,13 @@ function toDraft(question: QuizQuestion | null): DraftState {
       correct_answers: "",
     };
   }
+  const rawDiff = question.difficulty ? question.difficulty.toUpperCase() : "NO_EXPERIENCE";
+  const normalizedDiff = LEVEL_NORMALIZATION[rawDiff] || "NO_EXPERIENCE";
   return {
     question_type: question.question_type,
     question: question.question,
     points: String(question.points),
-    difficulty: question.difficulty,
+    difficulty: normalizedDiff,
     explanation: question.explanation ?? "",
     rubric: question.rubric ?? "",
     source_reference: question.source_reference ?? "",
@@ -254,9 +280,9 @@ export function QuizQuestionEditor({
                 }
                 disabled={saving}
               >
-                {LEVELS.map((level) => (
-                  <option key={level} value={level}>
-                    {level}
+                {SKILL_LEVELS.map(({ key, label }) => (
+                  <option key={key} value={key}>
+                    {label}
                   </option>
                 ))}
               </select>
@@ -277,7 +303,14 @@ export function QuizQuestionEditor({
 
           {isChoice ? (
             <div className="grid gap-2">
-              <Label>Options</Label>
+              <div className="flex items-center justify-between">
+                <Label>Options</Label>
+                <span className="text-[11px] text-slate-500 font-medium">
+                  {draft.question_type === "MULTIPLE_CHOICE"
+                    ? "Checkbox format · Multiple options can be correct"
+                    : "Radio format · Exactly 1 option must be correct"}
+                </span>
+              </div>
               {draft.options.map((option, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <button
@@ -286,9 +319,13 @@ export function QuizQuestionEditor({
                     aria-label={`Mark option ${LABELS[index]} correct`}
                     aria-pressed={option.is_correct}
                     className={
-                      option.is_correct
-                        ? "size-5 shrink-0 rounded-full border-2 border-green-700 bg-green-100 text-[11px] font-bold text-green-900"
-                        : "size-5 shrink-0 rounded-full border border-slate-300 text-[11px] font-semibold text-slate-400"
+                      draft.question_type === "MULTIPLE_CHOICE"
+                        ? option.is_correct
+                          ? "size-5 shrink-0 rounded-md border-2 border-green-700 bg-green-100 text-[11px] font-bold text-green-900 shadow-xs"
+                          : "size-5 shrink-0 rounded-md border border-slate-300 text-[11px] font-semibold text-slate-400"
+                        : option.is_correct
+                          ? "size-5 shrink-0 rounded-full border-2 border-green-700 bg-green-100 text-[11px] font-bold text-green-900 shadow-xs"
+                          : "size-5 shrink-0 rounded-full border border-slate-300 text-[11px] font-semibold text-slate-400"
                     }
                   >
                     {LABELS[index]}

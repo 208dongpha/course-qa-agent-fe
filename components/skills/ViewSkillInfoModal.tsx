@@ -26,9 +26,15 @@ interface ViewSkillInfoModalProps {
 }
 
 const RUBRIC_LEVEL_MAP: Record<
-  SkillLevel,
+  string,
   { number: number; label: string }
 > = {
+  NO_EXPERIENCE: { number: 0, label: "No Experience" },
+  BASIC: { number: 1, label: "Basic" },
+  INTERMEDIATE: { number: 2, label: "Intermediate" },
+  ADVANCED: { number: 3, label: "Advanced" },
+  EXPERT: { number: 4, label: "Expert" },
+  // Backward compatibility aliases
   NOVICE: { number: 0, label: "No Experience" },
   BEGINNER: { number: 1, label: "Basic" },
   COMPETENT: { number: 2, label: "Intermediate" },
@@ -37,12 +43,25 @@ const RUBRIC_LEVEL_MAP: Record<
 };
 
 const ORDERED_LEVELS: SkillLevel[] = [
-  "NOVICE",
-  "BEGINNER",
-  "COMPETENT",
-  "PROFICIENT",
-  "MASTER",
+  "NO_EXPERIENCE",
+  "BASIC",
+  "INTERMEDIATE",
+  "ADVANCED",
+  "EXPERT",
 ];
+
+const LEVEL_FALLBACK: Record<string, string> = {
+  NO_EXPERIENCE: "NOVICE",
+  BASIC: "BEGINNER",
+  INTERMEDIATE: "COMPETENT",
+  ADVANCED: "PROFICIENT",
+  EXPERT: "MASTER",
+  NOVICE: "NO_EXPERIENCE",
+  BEGINNER: "BASIC",
+  COMPETENT: "INTERMEDIATE",
+  PROFICIENT: "ADVANCED",
+  MASTER: "EXPERT",
+};
 
 export function ViewSkillInfoModal({
   skill,
@@ -93,8 +112,14 @@ export function ViewSkillInfoModal({
   };
 
   // Group rubrics by level
-  const rubricMap = new Map<SkillLevel, SkillLevelRubric>();
-  skill.rubrics?.forEach((r) => rubricMap.set(r.level, r));
+  const rubricMap = new Map<string, SkillLevelRubric>();
+  skill.rubrics?.forEach((r) => {
+    rubricMap.set(r.level, r);
+    const alt = LEVEL_FALLBACK[r.level];
+    if (alt && !rubricMap.has(alt)) {
+      rubricMap.set(alt, r);
+    }
+  });
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>

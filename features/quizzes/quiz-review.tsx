@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   ArrowLeft,
   BarChart3,
+  Check,
   CheckCircle2,
   Download,
   LoaderCircle,
@@ -563,25 +564,55 @@ export function QuizReview({ classId, quizId }: { classId: string; quizId: strin
                   </div>
 
                   {question.options.length > 0 && (
-                    <ul className="mt-2 grid gap-1 text-sm text-slate-700 sm:grid-cols-2">
+                    <ul
+                      className={
+                        question.question_type === "MULTIPLE_CHOICE"
+                          ? "mt-2.5 flex flex-col space-y-1.5 text-sm text-slate-700"
+                          : "mt-2 grid gap-1 text-sm text-slate-700 sm:grid-cols-2"
+                      }
+                    >
                       {question.options.map((option) => (
-                        <li key={option.id} className="flex items-start gap-2">
+                        <li
+                          key={option.id}
+                          className={
+                            question.question_type === "MULTIPLE_CHOICE"
+                              ? "flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/50 p-2.5"
+                              : "flex items-start gap-2"
+                          }
+                        >
+                          {question.question_type === "MULTIPLE_CHOICE" ? (
+                            <div
+                              className={`size-4.5 shrink-0 rounded flex items-center justify-center border ${
+                                option.is_correct
+                                  ? "bg-emerald-600 border-emerald-600 text-white"
+                                  : "border-slate-300 bg-white"
+                              }`}
+                            >
+                              {option.is_correct && <Check className="size-3 stroke-[3]" />}
+                            </div>
+                          ) : (
+                            <span
+                              className={
+                                option.is_correct
+                                  ? "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-green-700 text-[11px] font-bold text-green-900 shadow-xs"
+                                  : "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center text-[11px] font-semibold text-slate-400"
+                              }
+                            >
+                              {option.option_label}
+                            </span>
+                          )}
                           <span
                             className={
-                              option.is_correct
-                                ? "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-green-700 text-[11px] font-bold text-green-900"
-                                : "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center text-[11px] font-semibold text-slate-400"
-                            }
-                          >
-                            {option.option_label}
-                          </span>
-                          <span
-                            className={
-                              option.is_correct ? "font-semibold text-green-950" : "text-slate-700"
+                              option.is_correct ? "font-semibold text-green-950 flex-1" : "text-slate-700 flex-1"
                             }
                           >
                             {option.option_text}
                           </span>
+                          {question.question_type === "MULTIPLE_CHOICE" && option.is_correct && (
+                            <span className="text-[10.5px] font-semibold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
+                              Correct
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
