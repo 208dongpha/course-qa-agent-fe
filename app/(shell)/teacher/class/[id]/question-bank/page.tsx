@@ -150,6 +150,14 @@ function getBloomTier(difficulty: string): "REMEMBER" | "UNDERSTAND" | "APPLY" |
   return "ANALYZE";
 }
 
+// AI-206 stores answer-cue flags inside grading_config; BankQuestion has no
+// dedicated column, so the card reads them from there.
+function getValidationFlags(q: BankQuestion): string[] {
+  const raw = q.grading_config?.validation_flags;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((flag): flag is string => typeof flag === "string");
+}
+
 const TYPE_CONFIG: Record<
   string,
   { label: string; badgeBg: string; badgeText: string }
@@ -1102,6 +1110,17 @@ export default function QuestionBankPage() {
                                 : q.source_type === "EXCEL_IMPORT"
                                 ? "Excel Import"
                                 : "Manual"}
+                            </span>
+                          )}
+
+                          {/* Answer-cue flags (AI-206) */}
+                          {getValidationFlags(q).length > 0 && (
+                            <span
+                              className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1"
+                              title="A student who has not studied the material could pick this answer from the item's shape. Review the options before approving."
+                            >
+                              <AlertCircle className="w-3 h-3" />
+                              {getValidationFlags(q).join(", ")}
                             </span>
                           )}
                         </div>
