@@ -29,13 +29,26 @@ import {
 } from "@/lib/quiz-api";
 import { skillApi, Skill } from "@/lib/skill-api";
 
-const DREYFUS_LEVELS = [
-  { key: "NOVICE", label: "Novice", bg: "bg-slate-100 text-slate-800 border-slate-300", desc: "Rule-based recall & syntax" },
-  { key: "BEGINNER", label: "Beginner", bg: "bg-blue-50 text-blue-700 border-blue-200", desc: "Contextual understanding" },
-  { key: "COMPETENT", label: "Competent", bg: "bg-emerald-50 text-emerald-700 border-emerald-200", desc: "Problem solving & application" },
-  { key: "PROFICIENT", label: "Proficient", bg: "bg-muted text-foreground border-border", desc: "Holistic analysis & edge cases" },
-  { key: "MASTER", label: "Master", bg: "bg-purple-50 text-purple-700 border-purple-200", desc: "Intuitive & architectural synthesis" },
+const LEVEL_NORMALIZATION: Record<string, string> = {
+  NOVICE: "NO_EXPERIENCE",
+  BEGINNER: "BASIC",
+  COMPETENT: "INTERMEDIATE",
+  PROFICIENT: "ADVANCED",
+  MASTER: "EXPERT",
+  REMEMBER: "NO_EXPERIENCE",
+  UNDERSTAND: "BASIC",
+  APPLY: "INTERMEDIATE",
+};
+
+const SKILL_LEVELS = [
+  { key: "NO_EXPERIENCE", label: "No Experience", bg: "bg-slate-100 text-slate-800 border-slate-300", desc: "Rule-based recall & syntax" },
+  { key: "BASIC", label: "Basic", bg: "bg-blue-50 text-blue-700 border-blue-200", desc: "Contextual understanding" },
+  { key: "INTERMEDIATE", label: "Intermediate", bg: "bg-emerald-50 text-emerald-700 border-emerald-200", desc: "Problem solving & application" },
+  { key: "ADVANCED", label: "Advanced", bg: "bg-muted text-foreground border-border", desc: "Holistic analysis & edge cases" },
+  { key: "EXPERT", label: "Expert", bg: "bg-purple-50 text-purple-700 border-purple-200", desc: "Intuitive & architectural synthesis" },
 ];
+
+const DREYFUS_LEVELS = SKILL_LEVELS;
 
 interface QuizBlueprintModalProps {
   open: boolean;
@@ -58,9 +71,9 @@ export function QuizBlueprintModal({ open, classId, onClose }: QuizBlueprintModa
   const [passingScore, setPassingScore] = React.useState<number | "">(70);
   const [selectedSkillIds, setSelectedSkillIds] = React.useState<string[]>([]);
   const [selectedLevels, setSelectedLevels] = React.useState<string[]>([
-    "NOVICE",
-    "BEGINNER",
-    "COMPETENT",
+    "NO_EXPERIENCE",
+    "BASIC",
+    "INTERMEDIATE",
   ]);
   const [questionsPerLevel, setQuestionsPerLevel] = React.useState(3);
   const [autoGenerateMissing, setAutoGenerateMissing] = React.useState(true);
@@ -122,7 +135,10 @@ export function QuizBlueprintModal({ open, classId, onClose }: QuizBlueprintModa
     const skillSet = new Set(selectedSkillIds);
     const levelSet = new Set(selectedLevels);
     return availability.cells
-      .filter((c) => skillSet.has(c.skill_id) && levelSet.has(c.difficulty.toUpperCase()))
+      .filter((c) => {
+        const normDiff = LEVEL_NORMALIZATION[c.difficulty.toUpperCase()] || c.difficulty.toUpperCase();
+        return skillSet.has(c.skill_id) && (levelSet.has(normDiff) || levelSet.has(c.difficulty.toUpperCase()));
+      })
       .reduce((sum, c) => sum + c.available_in_bank, 0);
   }, [availability, selectedSkillIds, selectedLevels]);
 

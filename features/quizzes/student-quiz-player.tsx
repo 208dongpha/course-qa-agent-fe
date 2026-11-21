@@ -415,6 +415,11 @@ export function StudentQuizPlayer({
                 </span>
                 <span>·</span>
                 <span>{current.difficulty}</span>
+                {current.question_type === "MULTIPLE_CHOICE" && (
+                  <span className="font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded text-[11px]">
+                    Checkbox · Select all that apply
+                  </span>
+                )}
                 {answer.is_marked_for_review && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-semibold text-foreground">
                     <Flag className="size-3" /> Marked
@@ -447,7 +452,9 @@ export function StudentQuizPlayer({
                           className="mt-1"
                         />
                         <span className="text-[13.5px] text-[#111111]">
-                          <span className="mr-1.5 font-bold">{option.option_label}.</span>
+                          {current.question_type === "SINGLE_CHOICE" && (
+                            <span className="mr-1.5 font-bold">{option.option_label}.</span>
+                          )}
                           {option.option_text}
                         </span>
                       </label>

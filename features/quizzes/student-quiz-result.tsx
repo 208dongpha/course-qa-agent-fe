@@ -278,7 +278,8 @@ function QuestionReview({ question }: { question: QuizQuestionResult }) {
                   >
                     <span
                       className={cn(
-                        "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold",
+                        "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center border text-[11px] font-bold",
+                        question.question_type === "MULTIPLE_CHOICE" ? "rounded-md" : "rounded-full",
                         isCorrect
                           ? "border-green-700 text-green-900"
                           : isSelected

@@ -2,7 +2,17 @@ import { AUTH_TOKEN_KEY } from "@/components/ui/nav-config";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type SkillLevel = "NOVICE" | "BEGINNER" | "COMPETENT" | "PROFICIENT" | "MASTER";
+export type SkillLevel =
+  | "NO_EXPERIENCE"
+  | "BASIC"
+  | "INTERMEDIATE"
+  | "ADVANCED"
+  | "EXPERT"
+  | "NOVICE"
+  | "BEGINNER"
+  | "COMPETENT"
+  | "PROFICIENT"
+  | "MASTER";
 
 export type SkillLevelRubric = {
   id: string;

@@ -4,14 +4,20 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type QuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
 export type QuestionDifficulty =
+  | "REMEMBER"
+  | "UNDERSTAND"
+  | "APPLY"
+  | "ANALYZE"
+  | "NO_EXPERIENCE"
+  | "BASIC"
+  | "INTERMEDIATE"
+  | "ADVANCED"
+  | "EXPERT"
   | "NOVICE"
   | "BEGINNER"
   | "COMPETENT"
   | "PROFICIENT"
-  | "MASTER"
-  | "REMEMBER"
-  | "UNDERSTAND"
-  | "APPLY";
+  | "MASTER";
 export type QuestionStatus = "DRAFT" | "APPROVED" | "ARCHIVED";
 export type QuestionSourceType = "DOCUMENT" | "CHAT_MISCONCEPTION" | "MANUAL" | "EXCEL_IMPORT";
 
@@ -97,13 +103,19 @@ export type DocumentQuestionGenRequest = {
   difficulty_levels?: QuestionDifficulty[];
   questions_per_level?: Record<string, number>;
   num_questions?: number;
+  questions_per_skill?: number;
 };
 
 export type MisconceptionGenRequest = {
-  timeframe_days: number;
-  skill_ids: string[];
+  timeframe_days?: number;
+  uncovered_only?: boolean;
+  excluded_patterns?: string[];
+  skill_ids?: string[];
+  topic_patterns?: string[];
   questions_per_level?: Record<string, number>;
   num_questions?: number;
+  questions_per_skill?: number;
+  questions_per_theme?: number;
 };
 
 function token(): string | null {
