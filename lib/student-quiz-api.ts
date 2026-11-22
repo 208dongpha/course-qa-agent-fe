@@ -1,4 +1,5 @@
 import { AUTH_TOKEN_KEY } from "@/components/ui/nav-config";
+import { handleSessionExpired } from "@/lib/session-expired";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -157,16 +158,18 @@ function authHeaders(): HeadersInit {
 }
 
 async function parseError(response: Response): Promise<Error> {
+  if (response.status === 401) {
+    handleSessionExpired();
+    return new Error("Your session expired. Redirecting to sign in…");
+  }
   const body = await response.json().catch(() => ({}));
   const detail = (body as { detail?: unknown }).detail;
   const message =
     typeof detail === "string"
       ? detail
-      : response.status === 401
-        ? "Session expired — please log in again."
-        : response.status === 404
-          ? "This quiz or attempt could not be found."
-          : `Request failed (${response.status})`;
+      : response.status === 404
+        ? "This quiz or attempt could not be found."
+        : `Request failed (${response.status})`;
   return new Error(message);
 }
 
