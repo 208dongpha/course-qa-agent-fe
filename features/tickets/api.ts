@@ -1,5 +1,6 @@
 import { apiFetch, adminApi } from "@/lib/admin-api";
 import type { ChatMessageCitation } from "@/features/history/types";
+import { sessionExpiredError } from "@/lib/session-expired";
 
 export type Ticket = {
   id: string;
@@ -182,6 +183,7 @@ export async function uploadTicketAttachments(
     );
   }
   if (!res.ok) {
+    if (res.status === 401) throw sessionExpiredError();
     const body = await res.json().catch(() => ({}));
     throw new Error((body as { detail?: string }).detail ?? `Upload failed (${res.status})`);
   }
@@ -198,6 +200,7 @@ export async function fetchTicketAttachmentBlob(attachmentId: string): Promise<B
   const res = await fetch(`${API_URL}/api/tickets/attachments/${attachmentId}`, {
     headers: ticketMediaHeaders(),
   });
+  if (res.status === 401) throw sessionExpiredError();
   if (!res.ok) throw new Error(`Could not load the attachment (${res.status}).`);
   return res.blob();
 }

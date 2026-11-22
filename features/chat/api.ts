@@ -1,5 +1,6 @@
 import { apiFetch } from '@/lib/admin-api';
 import { AUTH_TOKEN_KEY } from '@/components/ui/nav-config';
+import { sessionExpiredError } from '@/lib/session-expired';
 import {
   createSseParser,
   type ChatCitation,
@@ -139,6 +140,7 @@ export async function streamWebConsent(
   }
 
   if (!response.ok) {
+    if (response.status === 401) throw sessionExpiredError();
     const body = (await response.json().catch(() => null)) as {
       detail?: unknown;
     } | null;
