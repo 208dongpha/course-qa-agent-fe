@@ -317,7 +317,7 @@ export function ChatWindow({
 
         setMessages(loaded.length > 0 ? loaded : INITIAL_MESSAGES);
         setPendingConsent(
-          detail.pending_consent
+          detail.pending_consent && detail.pending_consent.scope_kind === 'full'
             ? {
                 id: detail.pending_consent.id,
                 sessionId: detail.pending_consent.session_id,
@@ -429,6 +429,10 @@ export function ChatWindow({
       }));
     },
     onConsent: (offer) => {
+      // Partial answers already show their grounded part. Only the no-evidence
+      // full-question offer remains actionable; legacy missing-scope offers are
+      // ignored instead of prompting for a follow-up web search.
+      if (offer.scopeKind !== 'full') return;
       const context = streamContextRef.current;
       if (!context || currentKeyRef.current !== context.key) return;
       // The offer is persisted before `done`; adopt the real session now so an
