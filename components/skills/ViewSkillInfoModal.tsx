@@ -123,7 +123,7 @@ export function ViewSkillInfoModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl p-0 gap-0 overflow-hidden sm:max-w-4xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-4xl p-0 gap-0 overflow-hidden sm:max-w-4xl h-[90vh] flex flex-col">
         {/* Header */}
         <div className="px-6 pt-6 pb-2 border-b border-slate-200 bg-white">
           <div className="flex items-center justify-between mb-4 pr-8">
