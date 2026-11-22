@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { DuplicateUploads } from "./duplicate-uploads";
 import {
   CheckCircle2,
   ChevronDown,
@@ -21,6 +22,7 @@ import {
   fetchTeacherSyllabus,
   uploadDocuments,
   type DocumentItem,
+  type UploadOutcome,
   type DocumentStatus,
   type SyllabusMaterial,
   type TeacherSyllabus,
@@ -64,6 +66,7 @@ export function SyllabusUnitMaterials({
   onChanged?: (source: string) => void;
   embedded?: boolean;
 }) {
+  const [duplicates, setDuplicates] = React.useState<UploadOutcome[]>([]);
   const [syllabus, setSyllabus] = React.useState<TeacherSyllabus | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -170,6 +173,7 @@ export function SyllabusUnitMaterials({
       return;
     }
     setUploadingUnit(unitNumber);
+    setDuplicates([]);
     setUploadError(null);
     setUploadNote(null);
     let added: DocumentItem[] = [];
@@ -178,9 +182,10 @@ export function SyllabusUnitMaterials({
         syllabusDocumentId: syllabus.documentId,
         unitNumber,
       });
+      setDuplicates(outcomes.filter((outcome) => outcome.duplicate));
       const failed = outcomes.filter((outcome) => outcome.error !== null);
       added = outcomes
-        .filter((outcome) => outcome.error === null && outcome.item)
+        .filter((outcome) => !outcome.duplicate && outcome.error === null && outcome.item)
         .map((outcome) => outcome.item as DocumentItem);
 
       if (failed.length > 0) {
@@ -281,6 +286,7 @@ export function SyllabusUnitMaterials({
           {error}
         </p>
       )}
+      <DuplicateUploads outcomes={duplicates} />
       {uploadError && (
         <p role="alert" className="rounded-lg border border-[#DFB2A6] bg-[#FBF1EE] px-4 py-3 text-[13px] text-[#9D4C38]">
           {uploadError}
