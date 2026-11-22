@@ -1,13 +1,23 @@
-# AI-181 — Hiển thị kết quả upload trùng tên
+# AI-181 — Duplicate Document Uploads (Frontend Design)
 
-Materials và syllabus unit dùng chung hợp đồng upload theo từng file. Client giữ thứ tự kết quả và đọc cờ `duplicate`, đối tượng `document` và thông báo `error`.
+## Purpose
 
-| Kết quả trong batch | Hành vi giao diện |
+Show trainers which uploads match existing documents and let them open the exact version returned by the backend. This behavior applies to both Materials and syllabus unit uploads.
+
+## Upload results
+
+The client preserves response order and reads the per-file `duplicate`, `document`, and `error` fields.
+
+| Batch outcome | UI behavior |
 |---|---|
-| File mới | Thêm bản vừa tạo vào danh sách phù hợp, cập nhật số lượng và tải lại dữ liệu liên quan. |
-| File trùng | Hiện tên file đã chọn, thông báo đã tồn tại và nút **Open existing** (Mở bản hiện có). |
-| File lỗi | Hiện tên file cùng lý do từ API. Trong Materials, file lỗi vẫn nằm trong danh sách để thử lại. |
+| New file | Add the new document to the relevant list, update the count, and refresh related data. |
+| Duplicate | Show the selected filename, explain that it already exists, and offer **Open existing**. |
+| Error | Show the filename and the API error. In Materials, keep failed files in the selection so the trainer can retry. |
 
-Nút **Open existing** mở hộp thoại cho bản mà backend trả về, kể cả khi tài liệu nằm ở trang khác, bị ẩn bởi bộ lọc hoặc thuộc một unit khác. Hộp thoại hiển thị tên, phiên bản, trạng thái và unit nếu có. Thao tác tải file sử dụng ID của bản này cùng token đăng nhập. Bản đã bị thay thế vẫn xem được thông tin.
+## Open an existing document
 
-Upload thường ở cả hai màn hình dùng giá trị mặc định của API. Riêng thao tác **Replace** gửi `replace=true`. Giáo viên duyệt bản pending theo AI-39. Việc trả về tài liệu trùng ở màn hình unit giữ nguyên liên kết và số lượng tài liệu của từng unit.
+**Open existing** opens a dialog for the version returned by the backend. It works when the document is on another page, hidden by a filter, or linked to another unit. The dialog shows the filename, version, status, and unit when available. Downloads use that version's ID and the trainer's session token. Superseded versions still show their details.
+
+## Replace a document
+
+Standard uploads use the API defaults. The explicit **Replace** action sends `replace=true` and creates a pending version for trainer approval under AI-39. A duplicate result from a syllabus unit upload preserves the existing unit assignment and unit material counts.
