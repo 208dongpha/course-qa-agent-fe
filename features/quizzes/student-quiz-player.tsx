@@ -756,10 +756,20 @@ function QuizResult({
               )}
 
               {question.explanation && (
-                <p className="mt-2 rounded-md bg-[#F7F7F7] px-3 py-2 text-[12.5px] text-[#5A5A5A]">
-                  <span className="font-semibold text-[#111111]">Explanation: </span>
-                  {question.explanation}
-                </p>
+                <div className="mt-2 rounded-md bg-[#F7F7F7] px-3 py-2 text-[12.5px] text-[#5A5A5A] space-y-1">
+                  {Boolean(question.skill_code || question.skill_name) && (
+                    <p className="text-xs">
+                      <span className="font-semibold text-[#111111]">Skill: </span>
+                      <span className="font-medium text-indigo-700">
+                        {question.skill_code ? `${question.skill_code} - ${question.skill_name || ""}` : question.skill_name}
+                      </span>
+                    </p>
+                  )}
+                  <p>
+                    <span className="font-semibold text-[#111111]">Explanation: </span>
+                    {question.explanation}
+                  </p>
+                </div>
               )}
             </li>
           );

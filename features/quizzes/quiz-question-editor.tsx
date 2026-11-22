@@ -13,6 +13,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { QuizQuestion, QuizQuestionInput } from "@/lib/quiz-api";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"] as const;
@@ -229,33 +236,41 @@ export function QuizQuestionEditor({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next && !saving ? onClose() : undefined)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{question ? "Edit question" : "Add question"}</DialogTitle>
-          <DialogDescription>
-            {question
-              ? "Saving replaces this question and its options in place."
-              : "The new question is appended at the end of the quiz."}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="max-h-[92vh] w-[95vw] sm:max-w-3xl md:max-w-4xl p-0 flex flex-col gap-0 overflow-hidden bg-white shadow-2xl rounded-2xl">
+        {/* Sticky / Fixed Header */}
+        <div className="p-5 sm:p-6 border-b bg-white shrink-0 z-10 shadow-xs">
+          <DialogHeader>
+            <DialogTitle>{question ? "Edit question" : "Add question"}</DialogTitle>
+            <DialogDescription>
+              {question
+                ? "Saving replaces this question and its options in place."
+                : "The new question is appended at the end of the quiz."}
+            </DialogDescription>
+          </DialogHeader>
+        </div>
 
-        <div className="grid gap-3">
+        {/* Scrollable Body */}
+        <div className="p-6 sm:p-7 overflow-y-auto flex-1">
+          <div className="grid gap-3">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5">
               <Label htmlFor="qq-type">Type</Label>
-              <select
-                id="qq-type"
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              <Select
                 value={draft.question_type}
-                onChange={(event) => changeType(event.target.value as DraftState["question_type"])}
+                onValueChange={(val) => changeType(val as DraftState["question_type"])}
                 disabled={saving}
               >
-                {TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="qq-type" className="h-8 w-full text-xs">
+                  <SelectValue placeholder="Select type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TYPES.map((type) => (
+                    <SelectItem key={type} value={type} className="text-xs">
+                      {type.replaceAll("_", " ")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="qq-points">Points</Label>
@@ -271,21 +286,24 @@ export function QuizQuestionEditor({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="qq-level">Difficulty</Label>
-              <select
-                id="qq-level"
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              <Select
                 value={draft.difficulty}
-                onChange={(event) =>
-                  setDraft((c) => ({ ...c, difficulty: event.target.value as DraftState["difficulty"] }))
+                onValueChange={(val) =>
+                  setDraft((c) => ({ ...c, difficulty: val as DraftState["difficulty"] }))
                 }
                 disabled={saving}
               >
-                {SKILL_LEVELS.map(({ key, label }) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="qq-level" className="h-8 w-full text-xs">
+                  <SelectValue placeholder="Select difficulty" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SKILL_LEVELS.map(({ key, label }) => (
+                    <SelectItem key={key} value={key} className="text-xs">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -430,16 +448,20 @@ export function QuizQuestionEditor({
             </p>
           )}
         </div>
+        </div>
 
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="button" onClick={() => void submit()} disabled={saving}>
-            {saving && <LoaderCircle className="animate-spin" />}
-            Save question
-          </Button>
-        </DialogFooter>
+        {/* Sticky / Fixed Footer */}
+        <div className="p-4 px-6 border-t bg-slate-50/80 shrink-0 z-10">
+          <DialogFooter className="flex items-center justify-end gap-2 sm:gap-2">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={() => void submit()} disabled={saving}>
+              {saving && <LoaderCircle className="animate-spin" />}
+              Save question
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

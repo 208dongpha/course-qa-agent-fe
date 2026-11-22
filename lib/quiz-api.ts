@@ -22,7 +22,8 @@ export type QuizDifficulty =
   | "MASTER"
   | "REMEMBER"
   | "UNDERSTAND"
-  | "APPLY";
+  | "APPLY"
+  | "ANALYZE";
 
 export type QuizImportQuestion = {
   question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
@@ -45,6 +46,9 @@ export type QuizImportPreview = {
 
 export type QuizQuestion = {
   id: string;
+  skill_id?: string | null;
+  skill_code?: string | null;
+  skill_name?: string | null;
   question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
   question: string;
   points: number;
@@ -124,6 +128,7 @@ export type BlueprintAvailabilityResponse = {
   class_id: string;
   cells: BlueprintCellAvailability[];
   total_bank_questions: number;
+  bank_type_counts?: Record<string, number>;
 };
 
 export type QuizGenerateBlueprintRequest = {
@@ -131,12 +136,16 @@ export type QuizGenerateBlueprintRequest = {
   description?: string | null;
   time_limit_minutes?: number | null;
   passing_score?: number | null;
+  passing_percentage?: number | null;
   opens_at?: string | null;
   closes_at?: string | null;
   max_attempts?: number | null;
   target_skill_ids: string[];
   target_levels?: string[];
   questions_per_level?: number;
+  custom_distribution?: { skill_id: string; difficulty: string; count: number }[];
+  question_types?: string[];
+  type_distribution?: Record<string, number>;
   auto_generate_missing?: boolean;
   document_ids?: string[];
   shuffle_questions?: boolean;
@@ -219,6 +228,9 @@ export type QuizAnswerResult = {
 
 export type QuizQuestionResult = {
   id: string;
+  skill_id?: string | null;
+  skill_code?: string | null;
+  skill_name?: string | null;
   question_type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FILL_IN_BLANK";
   question: string;
   points: number;

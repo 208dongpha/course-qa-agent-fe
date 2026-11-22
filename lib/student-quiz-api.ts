@@ -69,6 +69,8 @@ export type ResultQuestion = Omit<ExamQuestion, "options"> & {
   explanation: string | null;
   rubric: string | null;
   source_reference: string | null;
+  skill_code?: string | null;
+  skill_name?: string | null;
   options: ResultOption[];
 };
 
