@@ -23,6 +23,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Database,
   Plus,
   Search,
@@ -45,7 +54,6 @@ import {
   HelpCircle,
   BookOpen,
   PenLine,
-  Sparkles,
   Info,
 } from "lucide-react";
 
@@ -203,6 +211,7 @@ export default function QuestionBankPage() {
   // Pagination within Detail View (10 questions per page)
   const PAGE_SIZE = 10;
   const [currentPage, setCurrentPage] = React.useState(1);
+  const listTopRef = React.useRef<HTMLDivElement | null>(null);
 
   // Reset pagination whenever folder or filters change
   React.useEffect(() => {
@@ -285,16 +294,15 @@ export default function QuestionBankPage() {
     "FILL_IN_BLANK",
   ]);
   const [bloomAllocation, setBloomAllocation] = React.useState<Record<string, number>>({
-    REMEMBER: 25,
-    UNDERSTAND: 25,
-    APPLY: 25,
-    ANALYZE: 25,
+    REMEMBER: 50,
+    UNDERSTAND: 30,
+    APPLY: 20,
   });
   const [isGenerating, setIsGenerating] = React.useState(false);
 
   const getExactCountsForSkill = React.useCallback(
     (total: number, allocations: Record<string, number>): Record<string, number> => {
-      const keys = ["REMEMBER", "UNDERSTAND", "APPLY", "ANALYZE"];
+      const keys = ["REMEMBER", "UNDERSTAND", "APPLY"];
       const items = keys.map((k) => {
         const pct = allocations[k] ?? 0;
         const exact = (total * pct) / 100;
@@ -356,20 +364,6 @@ export default function QuestionBankPage() {
       }
       return updated;
     });
-  };
-
-  const applyBloomPreset = (preset: "BALANCED" | "PRACTICAL" | "ADVANCED") => {
-    switch (preset) {
-      case "BALANCED":
-        setBloomAllocation({ REMEMBER: 25, UNDERSTAND: 25, APPLY: 25, ANALYZE: 25 });
-        break;
-      case "PRACTICAL":
-        setBloomAllocation({ REMEMBER: 10, UNDERSTAND: 20, APPLY: 40, ANALYZE: 30 });
-        break;
-      case "ADVANCED":
-        setBloomAllocation({ REMEMBER: 0, UNDERSTAND: 10, APPLY: 45, ANALYZE: 45 });
-        break;
-    }
   };
 
   const toggleGenType = (type: QuestionType) => {
@@ -597,7 +591,7 @@ export default function QuestionBankPage() {
     setQuestionsPerSkill(15);
     setIsCustomCount(false);
     setAiGenTypes(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "FILL_IN_BLANK"]);
-    setBloomAllocation({ REMEMBER: 25, UNDERSTAND: 25, APPLY: 25, ANALYZE: 25 });
+    setBloomAllocation({ REMEMBER: 50, UNDERSTAND: 30, APPLY: 20 });
 
     setFormType("SINGLE_CHOICE");
     setFormPrompt("");
@@ -644,7 +638,7 @@ export default function QuestionBankPage() {
         document_ids: [],
         skill_ids: targetSkillIds,
         question_types: aiGenTypes,
-        difficulty_levels: ["REMEMBER", "UNDERSTAND", "APPLY", "ANALYZE"],
+        difficulty_levels: ["REMEMBER", "UNDERSTAND", "APPLY"],
         questions_per_level: exactBreakdown,
         num_questions: expectedTotal,
         questions_per_skill: questionsPerSkill,
@@ -900,7 +894,7 @@ export default function QuestionBankPage() {
                     onClick={() => openAddQuestionModal(undefined, "AI_GEN")}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Layers className="w-4 h-4" />
                     Generate Questions
                   </button>
                   <button
@@ -995,29 +989,37 @@ export default function QuestionBankPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Bloom Level Filter */}
-                <select
-                  value={difficultyFilter}
-                  onChange={(e) => setDifficultyFilter(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                <Select
+                  value={difficultyFilter || "ALL"}
+                  onValueChange={(val) => setDifficultyFilter(val === "ALL" ? "" : val)}
                 >
-                  <option value="">All Cognitive Levels</option>
-                  <option value="REMEMBER">Remember (Recall & Syntax)</option>
-                  <option value="UNDERSTAND">Understand (Comprehension)</option>
-                  <option value="APPLY">Apply (Problem Solving)</option>
-                  <option value="ANALYZE">Analyze (Optimization)</option>
-                </select>
+                  <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[170px]">
+                    <SelectValue placeholder="All Cognitive Levels" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Cognitive Levels</SelectItem>
+                    <SelectItem value="REMEMBER">Remember (Recall & Syntax)</SelectItem>
+                    <SelectItem value="UNDERSTAND">Understand (Comprehension)</SelectItem>
+                    <SelectItem value="APPLY">Apply (Problem Solving)</SelectItem>
+                    <SelectItem value="ANALYZE">Analyze (Optimization)</SelectItem>
+                  </SelectContent>
+                </Select>
 
                 {/* Type Filter */}
-                <select
-                  value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                <Select
+                  value={typeFilter || "ALL"}
+                  onValueChange={(val) => setTypeFilter(val === "ALL" ? "" : val)}
                 >
-                  <option value="">All Question Types</option>
-                  <option value="SINGLE_CHOICE">Single Choice</option>
-                  <option value="MULTIPLE_CHOICE">Multiple Choice</option>
-                  <option value="FILL_IN_BLANK">Fill in Blank</option>
-                </select>
+                  <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[160px]">
+                    <SelectValue placeholder="All Question Types" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Question Types</SelectItem>
+                    <SelectItem value="SINGLE_CHOICE">Single Choice</SelectItem>
+                    <SelectItem value="MULTIPLE_CHOICE">Multiple Choice</SelectItem>
+                    <SelectItem value="FILL_IN_BLANK">Fill in Blank</SelectItem>
+                  </SelectContent>
+                </Select>
 
                 <button
                   onClick={() => reloadData()}
@@ -1044,7 +1046,7 @@ export default function QuestionBankPage() {
                     onClick={() => openAddQuestionModal(currentSkill?.id, "AI_GEN")}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Layers className="w-4 h-4" />
                     Generate Questions
                   </button>
                   <button
@@ -1057,7 +1059,7 @@ export default function QuestionBankPage() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div ref={listTopRef} className="space-y-4">
                 {paginatedQuestions.map((q, idx) => {
                   const globalIdx = (currentPage - 1) * PAGE_SIZE + idx + 1;
                   const isExpanded = !!expandedIds[q.id];
@@ -1094,11 +1096,11 @@ export default function QuestionBankPage() {
                             {diffConf.label}
                           </span>
 
-                          {/* Skill Tag (if in ALL view) */}
-                          {q.skill_code && selectedSkillId === "ALL" && (
+                          {/* Skill Tag */}
+                          {(q.skill_code || q.skill_name) && (
                             <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1">
                               <Layers className="w-3 h-3 text-slate-500" />
-                              {q.skill_code}
+                              {q.skill_code || q.skill_name}
                             </span>
                           )}
 
@@ -1237,7 +1239,7 @@ export default function QuestionBankPage() {
                       )}
 
                       {/* Expandable Explanation & Reference */}
-                      {(q.explanation || q.source_reference) && (
+                      {(q.explanation || q.source_reference || q.skill_code || q.skill_name) && (
                         <div className="mt-4 pt-3 border-t border-slate-100">
                           <button
                             onClick={() => toggleExpand(q.id)}
@@ -1245,19 +1247,28 @@ export default function QuestionBankPage() {
                           >
                             {isExpanded ? (
                               <>
-                                <ChevronUp className="w-3.5 h-3.5" /> Hide Explanation
+                                <ChevronUp className="w-3.5 h-3.5" /> Hide Explanation & Skill
                               </>
                             ) : (
                               <>
-                                <ChevronDown className="w-3.5 h-3.5" /> View Explanation & Material Reference
+                                <ChevronDown className="w-3.5 h-3.5" /> View Explanation & Skill Reference
                               </>
                             )}
                           </button>
 
                           {isExpanded && (
                             <div className="mt-2.5 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700">
+                              {(q.skill_code || q.skill_name) && (
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-slate-900 shrink-0">Skill: </span>
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
+                                    <Layers className="w-3 h-3 text-indigo-600" />
+                                    {q.skill_code ? `${q.skill_code} - ${q.skill_name || ""}` : q.skill_name}
+                                  </span>
+                                </div>
+                              )}
                               {q.explanation && (
-                                <div>
+                                <div className={(q.skill_code || q.skill_name) ? "pt-2 border-t border-slate-200/80" : ""}>
                                   <span className="font-semibold text-slate-900">Explanation: </span>
                                   <span className="leading-relaxed">{q.explanation}</span>
                                 </div>
@@ -1289,9 +1300,18 @@ export default function QuestionBankPage() {
                       itemLabel="questions"
                       onChange={(newPage) => {
                         setCurrentPage(newPage);
-                        if (typeof window !== "undefined") {
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }
+                        requestAnimationFrame(() => {
+                          if (listTopRef.current) {
+                            listTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }
+                          const scrollParent = listTopRef.current?.closest(".overflow-y-auto");
+                          if (scrollParent) {
+                            scrollParent.scrollTo({ top: 0, behavior: "smooth" });
+                          }
+                          if (typeof window !== "undefined") {
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }
+                        });
                       }}
                     />
                   </div>
@@ -1305,71 +1325,86 @@ export default function QuestionBankPage() {
       {/* UNIFIED MODAL: Add / Edit Question (Manual Mode & AI Generate Mode) */}
       {isQuestionModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
           onClick={() => setIsQuestionModalOpen(false)}
         >
           <div
-            className="bg-white rounded-xl max-w-xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-2xl w-[95vw] sm:max-w-3xl md:max-w-4xl lg:max-w-5xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  {editingQuestion
-                    ? "Edit Question"
-                    : modalMode === "AI_GEN"
-                    ? "Generate Questions (AI)"
-                    : "Add Question to Bank"}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {editingQuestion
-                    ? "Update question stem, choices, cognitive level, and rubrics."
-                    : currentSkill
-                    ? `Skill: ${currentSkill.name}`
-                    : "Create items manually or generate from course materials."}
-                </p>
+            {/* STICKY / FIXED MODAL HEADER */}
+            <div className="p-5 sm:p-6 pb-4 border-b bg-white shrink-0 space-y-3 z-10 shadow-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+                    {editingQuestion ? (
+                      <Edit3 className="size-5" />
+                    ) : modalMode === "AI_GEN" ? (
+                      <Layers className="size-5" />
+                    ) : (
+                      <Plus className="size-5" />
+                    )}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      {editingQuestion
+                        ? "Edit Question"
+                        : modalMode === "AI_GEN"
+                        ? "Generate Questions"
+                        : "Add Question to Bank"}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {editingQuestion
+                        ? "Update question stem, choices, cognitive level, and rubrics."
+                        : currentSkill
+                        ? `Skill: ${currentSkill.name}`
+                        : "Create items manually or generate from course materials."}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setIsQuestionModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 rounded-lg p-1.5 hover:bg-slate-100 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                onClick={() => setIsQuestionModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 hover:bg-slate-100 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
+
+              {/* Mode Switcher Tabs (Only when creating a new question) */}
+              {!editingQuestion && (
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg max-w-xs sm:max-w-sm">
+                  <button
+                    type="button"
+                    onClick={() => setModalMode("MANUAL")}
+                    className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      modalMode === "MANUAL"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <PenLine className="w-4 h-4 text-slate-600" />
+                    Write Manually
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalMode("AI_GEN")}
+                    className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      modalMode === "AI_GEN"
+                        ? "bg-white text-indigo-700 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Layers className="w-4 h-4 text-indigo-600" />
+                    Auto-Generate
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Mode Switcher Tabs (Only when creating a new question) */}
-            {!editingQuestion && (
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setModalMode("MANUAL")}
-                  className={`flex-1 py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                    modalMode === "MANUAL"
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <PenLine className="w-4 h-4 text-slate-600" />
-                  Write Manually
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModalMode("AI_GEN")}
-                  className={`flex-1 py-2 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                    modalMode === "AI_GEN"
-                      ? "bg-white text-indigo-700 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
-                  Generate with AI
-                </button>
-              </div>
-            )}
-
-            {/* TAB 1: MANUAL QUESTION FORM */}
-            {modalMode === "MANUAL" ? (
+            {/* SCROLLABLE MODAL BODY */}
+            <div className="p-6 sm:p-8 overflow-y-auto flex-1 space-y-4">
+              {/* TAB 1: MANUAL QUESTION FORM */}
+              {modalMode === "MANUAL" ? (
               <div className="space-y-4">
                 {/* Type & Cognitive Level Row */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1377,15 +1412,19 @@ export default function QuestionBankPage() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Question Type
                     </label>
-                    <select
+                    <Select
                       value={formType}
-                      onChange={(e) => setFormType(e.target.value as QuestionType)}
-                      className="w-full px-3 py-2 border rounded-lg text-sm bg-white"
+                      onValueChange={(val) => setFormType(val as QuestionType)}
                     >
-                      <option value="SINGLE_CHOICE">Single Choice</option>
-                      <option value="MULTIPLE_CHOICE">Multiple Choice</option>
-                      <option value="FILL_IN_BLANK">Fill in Blank</option>
-                    </select>
+                      <SelectTrigger className="w-full h-9 text-sm bg-white">
+                        <SelectValue placeholder="Question Type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="SINGLE_CHOICE">Single Choice</SelectItem>
+                        <SelectItem value="MULTIPLE_CHOICE">Multiple Choice</SelectItem>
+                        <SelectItem value="FILL_IN_BLANK">Fill in Blank</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   {/* Cognitive Bloom Level */}
@@ -1393,16 +1432,19 @@ export default function QuestionBankPage() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Cognitive Depth (Bloom)
                     </label>
-                    <select
+                    <Select
                       value={formDifficulty}
-                      onChange={(e) => setFormDifficulty(e.target.value as QuestionDifficulty)}
-                      className="w-full px-3 py-2 border rounded-lg text-sm bg-white"
+                      onValueChange={(val) => setFormDifficulty(val as QuestionDifficulty)}
                     >
-                      <option value="REMEMBER">Remember (Recall & Syntax)</option>
-                      <option value="UNDERSTAND">Understand (Comprehension)</option>
-                      <option value="APPLY">Apply (Problem Solving)</option>
-                      <option value="ANALYZE">Analyze (Optimization & Pitfalls)</option>
-                    </select>
+                      <SelectTrigger className="w-full h-9 text-sm bg-white">
+                        <SelectValue placeholder="Cognitive Depth" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="REMEMBER">Remember (Recall & Syntax)</SelectItem>
+                        <SelectItem value="UNDERSTAND">Understand (Comprehension)</SelectItem>
+                        <SelectItem value="APPLY">Apply (Problem Solving)</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   {/* Skill */}
@@ -1410,18 +1452,22 @@ export default function QuestionBankPage() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Mapped Skill
                     </label>
-                    <select
-                      value={formSkillId}
-                      onChange={(e) => setFormSkillId(e.target.value)}
-                      className="w-full px-3 py-2 border rounded-lg text-sm bg-white"
+                    <Select
+                      value={formSkillId || "NONE"}
+                      onValueChange={(val) => setFormSkillId(val === "NONE" ? "" : val)}
                     >
-                      <option value="">(No specific skill)</option>
-                      {skills.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className="w-full h-9 text-sm bg-white">
+                        <SelectValue placeholder="Mapped Skill" />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-60">
+                        <SelectItem value="NONE">(No specific skill)</SelectItem>
+                        {skills.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   {/* Points */}
@@ -1613,32 +1659,6 @@ export default function QuestionBankPage() {
                     </div>
                   )}
                 </div>
-
-                {/* Footer Actions */}
-                <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                  <button
-                    type="button"
-                    onClick={() => setIsQuestionModalOpen(false)}
-                    className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSubmittingQuestion}
-                    onClick={handleSaveQuestion}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition"
-                  >
-                    {isSubmittingQuestion ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        Saving...
-                      </>
-                    ) : (
-                      <span>{editingQuestion ? "Update Question" : "Save Question"}</span>
-                    )}
-                  </button>
-                </div>
               </div>
             ) : (
               /* TAB 2: AI GENERATE FORM (Repository-focused, 3 clean steps) */
@@ -1658,22 +1678,27 @@ export default function QuestionBankPage() {
                       </span>
                     </div>
                   ) : (
-                    <select
+                    <Select
                       value={aiGenSkillTarget}
-                      onChange={(e) => setAiGenSkillTarget(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      onValueChange={(val) => setAiGenSkillTarget(val)}
                     >
-                      <option value="ALL">All Skills (Balanced distribution across syllabus)</option>
-                      {skills.length > 0 && (
-                        <optgroup label="Or select a specific skill folder:">
-                          {skills.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </select>
+                      <SelectTrigger className="w-full h-9 text-sm bg-white">
+                        <SelectValue placeholder="Target Skill" />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-60">
+                        <SelectItem value="ALL">All Skills (Balanced distribution across syllabus)</SelectItem>
+                        {skills.length > 0 && (
+                          <SelectGroup>
+                            <SelectLabel>Or select a specific skill folder:</SelectLabel>
+                            {skills.map((s) => (
+                              <SelectItem key={s.id} value={s.id}>
+                                {s.name}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        )}
+                      </SelectContent>
+                    </Select>
                   )}
                 </div>
 
@@ -1807,39 +1832,11 @@ export default function QuestionBankPage() {
                   </div>
                 </div>
 
-                {/* 4. Cognitive Depth Focus (Bloom Taxonomy) */}
+                {/* 4. Cognitive Depth Focus */}
                 <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      4. Cognitive Depth Allocation (% Bloom Levels)
-                    </label>
-                    <div className="flex items-center gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => applyBloomPreset("BALANCED")}
-                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium transition"
-                        title="Equal 25% distribution across all 4 levels"
-                      >
-                        Balanced
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyBloomPreset("PRACTICAL")}
-                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium transition"
-                        title="Weighted towards Apply (40%) and Analyze (30%)"
-                      >
-                        Practical
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyBloomPreset("ADVANCED")}
-                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium transition"
-                        title="Focus on Apply (45%) and Analyze (45%) without Remember"
-                      >
-                        Advanced
-                      </button>
-                    </div>
-                  </div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    4. Cognitive Depth Allocation
+                  </label>
 
                   <div className="space-y-2.5 bg-slate-50/70 border border-slate-200/80 rounded-xl p-3.5">
                     {[
@@ -1863,13 +1860,6 @@ export default function QuestionBankPage() {
                         sub: "Problem-Solving & Code",
                         color: "accent-emerald-600",
                         badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
-                      },
-                      {
-                        key: "ANALYZE",
-                        label: "Analyze",
-                        sub: "Debugging & Architecture",
-                        color: "accent-purple-600",
-                        badgeBg: "bg-purple-50 text-purple-700 border-purple-200",
                       },
                     ].map((lvl) => {
                       const val = bloomAllocation[lvl.key] ?? 25;
@@ -1923,37 +1913,56 @@ export default function QuestionBankPage() {
                     })}
                   </div>
                 </div>
-
-                {/* Actions */}
-                <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                  <button
-                    type="button"
-                    onClick={() => setIsQuestionModalOpen(false)}
-                    className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isGenerating}
-                    onClick={handleGenerateAi}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition shadow-sm"
-                  >
-                    {isGenerating ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        Generating Questions...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        Generate Questions
-                      </>
-                    )}
-                  </button>
-                </div>
               </div>
             )}
+            </div>
+
+            {/* STICKY / FIXED FOOTER */}
+            <div className="p-4 px-6 border-t bg-slate-50/80 shrink-0 z-10 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsQuestionModalOpen(false)}
+                className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 transition rounded-lg hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              {modalMode === "MANUAL" ? (
+                <button
+                  type="button"
+                  disabled={isSubmittingQuestion}
+                  onClick={handleSaveQuestion}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition shadow-sm"
+                >
+                  {isSubmittingQuestion ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <span>{editingQuestion ? "Update Question" : "Save Question"}</span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={handleGenerateAi}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition shadow-sm"
+                >
+                  {isGenerating ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      Generating Questions...
+                    </>
+                  ) : (
+                    <>
+                      <Layers className="w-4 h-4" />
+                      Generate Questions
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1961,34 +1970,40 @@ export default function QuestionBankPage() {
       {/* DEDICATED MODAL: Generate from Student Doubts & Pitfalls */}
       {isDoubtsModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
           onClick={() => setIsDoubtsModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-[95vw] sm:max-w-2xl md:max-w-3xl rounded-2xl bg-white shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-                  <HelpCircle className="w-5 h-5" />
+            {/* STICKY / FIXED HEADER */}
+            <div className="p-5 sm:p-6 pb-4 border-b bg-white shrink-0 z-10 shadow-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+                    <HelpCircle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Generate from Student Doubts
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Extracts recurring misconceptions from student inquiries &amp; chat logs
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Generate from Student Doubts
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Extracts recurring misconceptions from student inquiries &amp; chat logs
-                  </p>
-                </div>
+                <button
+                  onClick={() => setIsDoubtsModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 rounded-lg p-1.5 hover:bg-slate-100 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                onClick={() => setIsDoubtsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 hover:bg-slate-100 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
+
+            {/* SCROLLABLE BODY */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
 
             {/* Doubt Scope Selection (Whichever tab is selected is what gets generated) */}
             <div>
@@ -2230,12 +2245,14 @@ export default function QuestionBankPage() {
                 </li>
               </ul>
             </div>
+            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t">
+            {/* STICKY / FIXED FOOTER */}
+            <div className="p-4 px-6 border-t bg-slate-50/80 shrink-0 z-10 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsDoubtsModalOpen(false)}
-                className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 transition"
+                className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 transition rounded-lg hover:bg-slate-100"
               >
                 Cancel
               </button>
