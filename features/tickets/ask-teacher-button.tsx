@@ -205,7 +205,7 @@ export function AskTeacherButton({
         {activeTicketId ? 'Open ticket' : 'Ask my teacher'}
       </Button>}
       <Dialog open={open} onOpenChange={(value) => { if (!submitting) setOpen(value); }}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="grid max-h-[85dvh] grid-cols-1 overflow-x-hidden overflow-y-auto sm:max-w-lg">
           {ticket ? (
             <>
               <DialogHeader>
@@ -215,9 +215,9 @@ export function AskTeacherButton({
                   <span className="block">Status: {ticket.status} · Class: {classes.find((item) => item.id === ticket.class_id)?.code ?? ticket.class_id}</span>
                 </DialogDescription>
               </DialogHeader>
-              <div className="max-h-56 space-y-3 overflow-y-auto rounded-md border border-[#E5E5E5] p-3 text-sm">
+              <div className="max-h-56 min-w-0 max-w-full space-y-3 overflow-x-hidden overflow-y-auto rounded-md border border-[#E5E5E5] p-3 text-sm">
                 <TicketCitations citations={ticket.citations} />
-                {ticket.original_question && <p className="whitespace-pre-wrap">{ticket.original_question}</p>}
+                {ticket.original_question && <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{ticket.original_question}</p>}
                 {ticket.agent_answer && <div className="space-y-1">
                   <p className="text-xs font-medium text-[#777]">Agent answer</p>
                   <TicketAgentAnswer
@@ -226,7 +226,7 @@ export function AskTeacherButton({
                     className="max-h-40"
                   />
                 </div>}
-                <p className="font-medium">{ticket.question}</p>
+                <p className="break-words font-medium [overflow-wrap:anywhere]">{ticket.question}</p>
                 {replies.map((item) => {
                   const fromStudent = item.user_id === ticket.student_id;
                   return (
@@ -306,77 +306,85 @@ export function AskTeacherButton({
               {error && <p role="alert">{error}</p>}
               <Button onClick={() => { setOpen(false); }}>Close</Button></>
           ) : (
-            <form onSubmit={submitTicket} className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>Ask my teacher</DialogTitle>
-                <DialogDescription>
-                  This creates a ticket for your teacher. You can add more details after it is created.
-                </DialogDescription>
-              </DialogHeader>
-              <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-class">
-                Class
-                <AppSelect
-                  id="ticket-class"
-                  value={selectedClassId}
-                  onValueChange={setSelectedClassId}
-                  options={classes.map((item) => ({
-                    value: item.id,
-                    label: `${item.code} · ${item.name}`,
-                  }))}
-                  placeholder={
-                    loadingClasses
-                      ? 'Loading classes…'
-                      : classes.length === 0
-                        ? 'No active classes'
-                        : 'Select a class'
-                  }
-                  disabled={Boolean(feedbackContext) || loadingClasses || classes.length === 0}
-                  aria-label="Class"
-                  triggerClassName="w-full"
-                />
-              </label>
-              {feedbackContext && <p className="text-sm">Class: {classes.find((item) => item.id === classId)?.name ?? classId}</p>}
-              <div className="space-y-1.5 text-sm">
-                <p className="font-medium">Original question</p>
-                <p className="max-h-28 overflow-y-auto rounded-md bg-[#F7F7F7] p-3 text-[#444]">{question}</p>
-              </div>
-              <div className="space-y-1.5 text-sm font-medium">
-                <span>Agent answer</span>
-                {feedbackContext ? (
-                  <div
-                    id="ticket-agent-answer"
-                    className="max-h-40 overflow-y-auto rounded-md border border-[#DADADA] bg-[#F7F7F7] px-3 py-2 font-normal"
-                  >
-                    <MarkdownContent content={agentAnswer} allowImages={false} />
-                  </div>
-                ) : (
-                  <textarea
-                    id="ticket-agent-answer"
-                    aria-label="Agent answer"
-                    value={agentAnswer}
-                    readOnly
-                    rows={3}
-                    className="w-full rounded-md border border-[#DADADA] bg-[#F7F7F7] px-3 py-2 text-sm font-normal"
+            <form onSubmit={submitTicket} className="flex max-h-[calc(85dvh-2rem)] min-h-0 min-w-0 flex-col gap-4 overflow-x-hidden">
+              <div data-testid="ticket-form-scroll" className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto pr-1">
+                <DialogHeader>
+                  <DialogTitle>Ask my teacher</DialogTitle>
+                  <DialogDescription>
+                    This creates a ticket for your teacher. You can add more details after it is created.
+                  </DialogDescription>
+                </DialogHeader>
+                <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-class">
+                  Class
+                  <AppSelect
+                    id="ticket-class"
+                    value={selectedClassId}
+                    onValueChange={setSelectedClassId}
+                    options={classes.map((item) => ({
+                      value: item.id,
+                      label: `${item.code} · ${item.name}`,
+                    }))}
+                    placeholder={
+                      loadingClasses
+                        ? 'Loading classes…'
+                        : classes.length === 0
+                          ? 'No active classes'
+                          : 'Select a class'
+                    }
+                    disabled={Boolean(feedbackContext) || loadingClasses || classes.length === 0}
+                    aria-label="Class"
+                    triggerClassName="w-full"
                   />
+                </label>
+                {feedbackContext && <p className="text-sm">Class: {classes.find((item) => item.id === classId)?.name ?? classId}</p>}
+                <div className="space-y-1.5 text-sm">
+                  <p className="font-medium">Original question</p>
+                  <p className="max-h-28 min-w-0 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-[#F7F7F7] p-3 text-[#444] [overflow-wrap:anywhere]">{question}</p>
+                </div>
+                <div className="space-y-1.5 text-sm font-medium">
+                  <span>Agent answer</span>
+                  {feedbackContext ? (
+                    <div
+                      id="ticket-agent-answer"
+                      className="max-h-40 min-w-0 overflow-x-hidden overflow-y-auto rounded-md border border-[#DADADA] bg-[#F7F7F7] px-3 py-2 font-normal"
+                    >
+                      <MarkdownContent content={agentAnswer} allowImages={false} />
+                    </div>
+                  ) : (
+                    <textarea
+                      id="ticket-agent-answer"
+                      aria-label="Agent answer"
+                      value={agentAnswer}
+                      readOnly
+                      rows={3}
+                      className="w-full rounded-md border border-[#DADADA] bg-[#F7F7F7] px-3 py-2 text-sm font-normal"
+                    />
+                  )}
+                </div>
+                {feedbackContext && feedbackContext.citations.length > 0 && (
+                  <div className="flex min-w-0 max-w-full flex-wrap gap-2 [&>span]:min-w-0 [&>span]:max-w-full [&>span>button]:min-w-0 [&>span>button]:max-w-full [&_span.truncate]:max-w-full" aria-label="Ticket citations">
+                    {feedbackContext.citations.map((citation) => (
+                      <CitationChip key={citationKey(citation)} citation={citation} />
+                    ))}
+                  </div>
                 )}
+                <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-question">
+                  {feedbackContext ? 'Additional details (optional)' : 'Your question'}
+                  <textarea
+                    id="ticket-question"
+                    value={studentQuestion}
+                    onChange={(event) => setStudentQuestion(event.target.value)}
+                    placeholder="What would you like your teacher to explain?"
+                    required={!feedbackContext}
+                    disabled={submitting}
+                    maxLength={10000}
+                    rows={3}
+                    className="w-full rounded-md border border-[#DADADA] bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  />
+                </label>
+                {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
               </div>
-              {feedbackContext?.citations.map((citation) => <CitationChip key={citationKey(citation)} citation={citation} />)}
-              <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-question">
-                {feedbackContext ? 'Additional details (optional)' : 'Your question'}
-                <textarea
-                  id="ticket-question"
-                  value={studentQuestion}
-                  onChange={(event) => setStudentQuestion(event.target.value)}
-                  placeholder="What would you like your teacher to explain?"
-                  required={!feedbackContext}
-                  disabled={submitting}
-                  maxLength={10000}
-                  rows={3}
-                  className="w-full rounded-md border border-[#DADADA] bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                />
-              </label>
-              {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-              <DialogFooter>
+              <DialogFooter data-testid="ticket-form-footer" className="shrink-0">
                 <Button type="button" variant="outline" disabled={submitting} onClick={() => setOpen(false)}>Cancel</Button>
                 <Button type="submit" disabled={submitting || loadingClasses || !selectedClassId || (!feedbackContext && !studentQuestion.trim())}>
                   {submitting ? 'Creating…' : feedbackContext ? 'Confirm and send' : 'Create ticket'}

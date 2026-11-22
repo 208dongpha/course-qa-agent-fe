@@ -42,7 +42,7 @@ vi.mock('./web-consent-prompt', () => ({
 const offer = {
   id: 'offer-1',
   session_id: 'session-1',
-  scope_kind: 'missing',
+  scope_kind: 'full',
   question: 'Original question',
   query_scope: ['Original question'],
   conflict_note: null,
@@ -156,5 +156,16 @@ describe('consent accept prompt visibility', () => {
 
     expect(promptVisible()).toBe(true);
     expect(vi.mocked(streamWebConsent)).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not restore a legacy missing-scope offer', async () => {
+    vi.mocked(getSessionDetail).mockResolvedValue({
+      messages: [],
+      pending_consent: { ...offer, id: 'legacy-missing', scope_kind: 'missing' },
+    } as never);
+
+    await renderWindow();
+
+    expect(promptVisible()).toBe(false);
   });
 });
