@@ -332,7 +332,7 @@ export function SyllabusUnitMaterials({
             ) : (
               <Plus className="size-3.5" />
             )}
-            + Add materials
+            Add materials
           </button>
           <input
             ref={(node) => {
