@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ViewSkillInfoModal } from "@/components/skills/ViewSkillInfoModal";
+import { TeacherSkillMatrix } from "@/features/skills/teacher-skill-matrix";
 
 export default function TeacherClassSkillsPage() {
   const params = useParams();
@@ -37,6 +38,7 @@ export default function TeacherClassSkillsPage() {
 
   // Class Assigned Skills State
   const [skills, setSkills] = React.useState<Skill[]>([]);
+  const [matrixVersion, setMatrixVersion] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -152,6 +154,7 @@ export default function TeacherClassSkillsPage() {
       setAssigningLoading(true);
       const updated = await skillApi.assignSkillsToClass(classId, Array.from(selectedCatalogIds));
       setSkills(updated);
+      setMatrixVersion((value) => value + 1);
       toast.success(`Added ${selectedCatalogIds.size} skill(s) to this class`);
       setIsCatalogOpen(false);
     } catch (err) {
@@ -170,6 +173,7 @@ export default function TeacherClassSkillsPage() {
       toast.success(`Removed "${skillToUnassign.name}" from class`);
       setSkillToUnassign(null);
       await fetchClassSkills();
+      setMatrixVersion((value) => value + 1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to remove skill");
     } finally {
@@ -434,6 +438,12 @@ export default function TeacherClassSkillsPage() {
           )}
         </div>
       </div>
+
+      <TeacherSkillMatrix
+        key={`${classId}:${matrixVersion}`}
+        classId={classId}
+        refreshKey={matrixVersion}
+      />
 
       {/* ============================================================ */}
       {/* DIALOG: Choose Skills from Catalog with Topic Dropdowns      */}
