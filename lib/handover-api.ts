@@ -174,8 +174,13 @@ export const handoverApi = {
       body: JSON.stringify(body),
     }),
 
-  listAdminLeaves: (status?: LeaveStatus): Promise<LeaveRequest[]> =>
-    handoverFetch(`/api/admin/leaves${status ? `?status=${status}` : ""}`),
+  listAdminLeaves: (status?: LeaveStatus, year?: number): Promise<LeaveRequest[]> => {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (year !== undefined) params.set("year", String(year));
+    const query = params.toString();
+    return handoverFetch(`/api/admin/leaves${query ? `?${query}` : ""}`);
+  },
 
   reviewLeave: (id: string, approve: boolean, rejectionReason?: string): Promise<LeaveRequest> =>
     handoverFetch(`/api/admin/leaves/${encodeURIComponent(id)}/review`, {
