@@ -311,7 +311,7 @@ export function DonutChart({ quality, ariaLabel }: DonutChartProps) {
           fontSize={3}
           fill="#5A5A5A"
         >
-          helpful
+          satisfaction
         </text>
       </svg>
 
