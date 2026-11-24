@@ -13,6 +13,7 @@ import { Reveal, SkeletonLine } from "@/components/shared/page-skeleton";
 import { buildActionItems } from "@/features/teacher-home/action-items";
 import { AppSelect, type AppSelectOption } from "@/components/ui/app-select";
 import { ContentGapOverviewCard } from "@/components/teacher/content-gap-overview-card";
+import { ClassAnalyticsCard } from "@/components/teacher/analytics/ClassAnalyticsCard";
 
 /**
  * Teacher home is the "what needs me" surface, not a second copy of
@@ -78,7 +79,7 @@ export default function TeacherHomePage() {
   const [classes, setClasses] = React.useState<StudentClass[] | null>(null);
   const [pending, setPending] = React.useState<Record<string, number | null> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [gapClassId, setGapClassId] = React.useState<string>("");
+  const [activeClassId, setActiveClassId] = React.useState<string>("");
 
   // Seed the class list from the session cache so the header and the class count
   // paint with real numbers on the first frame after a reload (no placeholder swap).
@@ -113,10 +114,11 @@ export default function TeacherHomePage() {
     void load();
   }, [load]);
 
-  // Content Gap follows the picked class; fall back to the first class until one is chosen.
-  const activeGapClass = React.useMemo(
-    () => classes?.find((c) => c.id === gapClassId) ?? classes?.[0] ?? null,
-    [classes, gapClassId],
+  // One class picker drives both the analytics card and the content-gap card.
+  // Fall back to the first class until the teacher chooses one.
+  const activeClass = React.useMemo(
+    () => classes?.find((c) => c.id === activeClassId) ?? classes?.[0] ?? null,
+    [classes, activeClassId],
   );
   const classOptions: AppSelectOption[] = React.useMemo(
     () => (classes ?? []).map((c) => ({ value: c.id, label: c.name, description: c.code })),
@@ -218,25 +220,33 @@ export default function TeacherHomePage() {
             )}
           </section>
 
-          {activeGapClass && (
+          {activeClass && (
             <section className="space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="text-[17px] font-heading font-bold text-[#111111]">Content gap</h2>
+                <h2 className="text-[17px] font-heading font-bold text-[#111111]">Analytics</h2>
                 <AppSelect
-                  value={activeGapClass.id}
-                  onValueChange={setGapClassId}
+                  value={activeClass.id}
+                  onValueChange={setActiveClassId}
                   options={classOptions}
                   placeholder="Select a class"
-                  aria-label="Select class for content gap"
+                  aria-label="Select class for analytics and content gap"
                   triggerClassName="sm:w-[280px]"
                 />
               </div>
               <Reveal>
+                <ClassAnalyticsCard key={activeClass.id} classId={activeClass.id} />
+              </Reveal>
+            </section>
+          )}
+
+          {activeClass && (
+            <section className="space-y-4">
+              <h2 className="text-[17px] font-heading font-bold text-[#111111]">Content gap</h2>
+              <Reveal>
                 <ContentGapOverviewCard
-                  key={activeGapClass.id}
-                  classId={activeGapClass.id}
-                  courseName={activeGapClass.name}
-                  courseCode={activeGapClass.code}
+                  key={activeClass.id}
+                  classId={activeClass.id}
+                  courseName={activeClass.name}
                 />
               </Reveal>
             </section>
