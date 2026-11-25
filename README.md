@@ -145,3 +145,19 @@ routes it may not see (e.g. student opening `/dashboard`) back to its role home 
 same rules as the sidebar menu. Both are UX only: the backend re-checks every
 request (AI-27). To preview the shell before the login API exists, sign in via the
 demo buttons on `/login` or set these keys in DevTools.
+
+## AI-205 student skill profile (FE)
+
+- Student Account shows a compact list of attained skill names and levels only.
+  Selecting a skill reveals its class, quiz, attained time, and evidence
+  score/max/percentage. Evidence belongs to the stored attempt that earned the
+  highest level; missing evidence displays `Unavailable`, and the overview does
+  not duplicate class skills.
+- After a passing quiz result, the achievement card lists the skills/levels from
+  that attempt. Fixed copy is English (`Congratulations!`, `Close`, `View`);
+  `View` navigates to `/account`, and the one-shot marker prevents reopening on
+  refresh/history.
+- Teachers see the read-only class attainment matrix on the existing class
+  Skills page. It uses the existing status model and never exposes evidence.
+- Uses the existing skill profile/class skill/matrix APIs. This UI change does
+  not add quiz creation/generation/import, Question Bank, or skill/rubric CRUD.

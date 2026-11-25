@@ -32,18 +32,9 @@ export interface ContentIssueRecord {
   materialSet: "all" | "lecture" | "lab" | "policies";
 }
 
-const TIME_OPTIONS: AppSelectOption[] = [
-  { value: "30d", label: "Last 30 Days" },
-  { value: "7d", label: "Last 7 Days" },
-  { value: "90d", label: "Last 90 Days" },
-  { value: "semester", label: "Full Semester" },
-];
-
 const MATERIAL_OPTIONS: AppSelectOption[] = [
   { value: "all", label: "All Material Sets" },
   { value: "lecture", label: "Lecture Notes & Materials" },
-  { value: "lab", label: "Lab Guides & Exercises" },
-  { value: "policies", label: "Syllabus & Policies" },
 ];
 
 const SOURCE_OPTIONS: AppSelectOption[] = [
@@ -62,13 +53,11 @@ const PRIORITY_OPTIONS: AppSelectOption[] = [
 interface ContentGapOverviewCardProps {
   classId?: string;
   courseName?: string;
-  courseCode?: string;
 }
 
 export function ContentGapOverviewCard({
   classId,
   courseName,
-  courseCode,
 }: ContentGapOverviewCardProps) {
   const currentCourseName = courseName || "Course Curriculum & Learning Materials";
 
@@ -78,7 +67,6 @@ export function ContentGapOverviewCard({
   const [, setLoadError] = React.useState<string | null>(null);
 
   // --- A. GLOBAL HEADER FILTERS ---
-  const [timeRange, setTimeRange] = React.useState<"30d" | "7d" | "90d" | "semester">("30d");
   const [selectedMaterialSet, setSelectedMaterialSet] = React.useState<"all" | "lecture" | "lab" | "policies">("all");
 
   // --- INTERACTION STATE (Chart click filters table) ---
@@ -112,7 +100,7 @@ export function ContentGapOverviewCard({
             const total = pat.total_inquiry_count ?? pat.inquiry_count;
             const web = pat.inquiry_count;
             const ratio = total > 0 ? web / total : 0;
-            const enrichmentRegex = /(?:ngôn ngữ khác|ngôn ngữ lập trình khác|ngoài đề cương|ngoài giáo trình|vulkan|opengl|directx|unreal|game engine|thư viện đồ họa|python|java|c#|rust|golang)/i;
+            const enrichmentRegex = /(?:ngôn ngữ khác|ngôn ngữ lập trình khác|ngoài đề cương|ngoài giáo trình|vulkan|opengl|directx|unreal|game engine|thư viện đồ họa|\bpython\b|\bjava\b|\bc#\b|\brust\b|\bgolang\b)/i;
             const isEnrichment = pat.scope_type === "enrichment" ||
               enrichmentRegex.test(pat.pattern) ||
               (Boolean(pat.sample_question) && enrichmentRegex.test(pat.sample_question || ""));
@@ -164,7 +152,7 @@ export function ContentGapOverviewCard({
             const web = rg.question_count;
             const ratio = total > 0 ? web / total : 0;
             const sampleQ = rg.questions && rg.questions.length > 0 ? rg.questions[0].question : "";
-            const enrichmentRegex = /(?:ngôn ngữ khác|ngôn ngữ lập trình khác|ngoài đề cương|ngoài giáo trình|vulkan|opengl|directx|unreal|game engine|thư viện đồ họa|python|java|c#|rust|golang)/i;
+            const enrichmentRegex = /(?:ngôn ngữ khác|ngôn ngữ lập trình khác|ngoài đề cương|ngoài giáo trình|vulkan|opengl|directx|unreal|game engine|thư viện đồ họa|\bpython\b|\bjava\b|\bc#\b|\brust\b|\bgolang\b)/i;
             const isEnrichment = enrichmentRegex.test(rg.title) || (Boolean(sampleQ) && enrichmentRegex.test(sampleQ));
 
             let status: IssueStatus;
@@ -426,35 +414,12 @@ export function ContentGapOverviewCard({
       {/* ========================================================================= */}
       <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[20px] font-bold tracking-tight text-[#0F172A]">Content Gap</h1>
-            <p className="text-[13px] text-[#64748B] mt-0.5">
-              Explore student learning needs and materials to review or add.
-            </p>
-          </div>
+          <p className="text-[13px] text-[#64748B]">
+            Explore student learning needs and materials to review or add.
+          </p>
 
           {/* Global Filter Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Scoped Course Context Badge */}
-            <div className="flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[12px]">
-              <span className="text-[#64748B] text-[11.5px] font-medium">Course:</span>
-              <span className="font-semibold text-[#0F172A]">{currentCourseName}</span>
-              {courseCode && <span className="text-[11px] font-normal text-[#64748B]">({courseCode})</span>}
-            </div>
-
-            {/* Time Range */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[#9CA3AF] text-[11.5px] font-medium">Time:</span>
-              <AppSelect
-                size="sm"
-                value={timeRange}
-                onValueChange={(v) => setTimeRange(v as "30d" | "7d" | "90d" | "semester")}
-                options={TIME_OPTIONS}
-                aria-label="Time range"
-                triggerClassName="w-[140px]"
-              />
-            </div>
-
             {/* Material Set */}
             <div className="flex items-center gap-1.5">
               <span className="text-[#9CA3AF] text-[11.5px] font-medium">Materials:</span>

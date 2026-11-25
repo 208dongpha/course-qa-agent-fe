@@ -34,6 +34,8 @@ import {
   serverClockOffset,
 } from "@/features/quizzes/quiz-take-utils";
 import { formatScoreOutOfTen } from "@/features/quizzes/quiz-result-format";
+import { useProfile } from "@/features/profile/profile-context";
+import { markQuizAchievementPending, markQuizAchievementPendingAttempt } from "./quiz-achievement-marker";
 import {
   studentQuizApi,
   type AnswerInput,
@@ -93,6 +95,8 @@ export function StudentQuizPlayer({
   initialAttemptId?: string;
 }) {
   const router = useRouter();
+  const { profile } = useProfile();
+  const profileId = profile?.id;
   const [session, setSession] = React.useState<QuizAttemptSession | null>(null);
   const [answers, setAnswers] = React.useState<Record<string, LocalAnswer>>({});
   const [index, setIndex] = React.useState(0);
@@ -216,6 +220,15 @@ export function StudentQuizPlayer({
           toInput(answersRef.current),
         );
         applySession(next, false);
+        if (next.status !== "IN_PROGRESS") {
+          if (profileId) {
+            markQuizAchievementPending(profileId, next.attempt_id);
+          } else {
+            // The profile can finish loading after submit. The result page
+            // promotes this attempt-only handoff once it verifies ownership.
+            markQuizAchievementPendingAttempt(next.attempt_id);
+          }
+        }
         if (auto) {
           toast.info("Time is up — your attempt was submitted automatically.");
         } else {
@@ -228,7 +241,7 @@ export function StudentQuizPlayer({
         setSubmitting(false);
       }
     },
-    [applySession],
+    [applySession, profileId],
   );
 
   // A finalized attempt is rendered by AI-154's result page. Redirect both
