@@ -142,6 +142,7 @@ export type QuizGenerateBlueprintRequest = {
   max_attempts?: number | null;
   target_skill_ids: string[];
   target_levels?: string[];
+  target_skill_level?: number | string | null;
   questions_per_level?: number;
   custom_distribution?: { skill_id: string; difficulty: string; count: number }[];
   question_types?: string[];
@@ -158,6 +159,7 @@ export type QuizQuestionInput = {
   question: string;
   points: number;
   difficulty: QuizDifficulty;
+  skill_id?: string | null;
   explanation: string | null;
   rubric: string | null;
   source_reference: string | null;

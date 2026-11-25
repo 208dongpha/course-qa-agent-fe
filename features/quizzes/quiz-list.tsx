@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { BarChart3, Check, ChevronDown, Download, Layers, LoaderCircle, Trash2 } from "lucide-react";
+import { BarChart3, Check, ChevronDown, Download, LoaderCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -331,12 +331,11 @@ export function QuizList({
                                     </p>
                                   )}
 
-                                  {(question.skill_code || question.skill_name) && (
+                                  {(question.skill_name || question.skill_code) && (
                                     <p className="mt-2 text-sm text-slate-600 flex items-center gap-1.5">
                                       <span className="font-semibold">Skill: </span>
-                                      <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                                        <Layers className="w-3 h-3 text-indigo-600" />
-                                        {question.skill_code ? `${question.skill_code} - ${question.skill_name || ""}` : question.skill_name}
+                                      <span className="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                        {question.skill_name || question.skill_code}
                                       </span>
                                     </p>
                                   )}

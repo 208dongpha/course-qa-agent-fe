@@ -21,33 +21,34 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { QuizQuestion, QuizQuestionInput } from "@/lib/quiz-api";
+import { type Skill, skillApi } from "@/lib/skill-api";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"] as const;
 const TYPES = ["SINGLE_CHOICE", "MULTIPLE_CHOICE", "FILL_IN_BLANK"] as const;
-const SKILL_LEVELS = [
-  { key: "NO_EXPERIENCE", label: "No Experience" },
-  { key: "BASIC", label: "Basic" },
-  { key: "INTERMEDIATE", label: "Intermediate" },
-  { key: "ADVANCED", label: "Advanced" },
-  { key: "EXPERT", label: "Expert" },
+const BLOOM_LEVELS = [
+  { key: "REMEMBER", label: "Remember (Recall & Syntax)" },
+  { key: "UNDERSTAND", label: "Understand (Comprehension)" },
+  { key: "APPLY", label: "Apply (Problem Solving)" },
+  { key: "ANALYZE", label: "Analyze (Debugging & Architecture)" },
 ] as const;
 
-type LevelKey = (typeof SKILL_LEVELS)[number]["key"];
+type BloomKey = (typeof BLOOM_LEVELS)[number]["key"];
 
-const LEVEL_NORMALIZATION: Record<string, LevelKey> = {
-  NOVICE: "NO_EXPERIENCE",
-  REMEMBER: "NO_EXPERIENCE",
-  NO_EXPERIENCE: "NO_EXPERIENCE",
-  BEGINNER: "BASIC",
-  UNDERSTAND: "BASIC",
-  BASIC: "BASIC",
-  COMPETENT: "INTERMEDIATE",
-  APPLY: "INTERMEDIATE",
-  INTERMEDIATE: "INTERMEDIATE",
-  PROFICIENT: "ADVANCED",
-  ADVANCED: "ADVANCED",
-  MASTER: "EXPERT",
-  EXPERT: "EXPERT",
+const LEVEL_NORMALIZATION: Record<string, BloomKey> = {
+  REMEMBER: "REMEMBER",
+  NOVICE: "REMEMBER",
+  NO_EXPERIENCE: "REMEMBER",
+  UNDERSTAND: "UNDERSTAND",
+  BEGINNER: "UNDERSTAND",
+  BASIC: "UNDERSTAND",
+  APPLY: "APPLY",
+  COMPETENT: "APPLY",
+  INTERMEDIATE: "APPLY",
+  ANALYZE: "ANALYZE",
+  PROFICIENT: "ANALYZE",
+  ADVANCED: "ANALYZE",
+  EXPERT: "ANALYZE",
+  MASTER: "ANALYZE",
 };
 
 type OptionDraft = { option_text: string; is_correct: boolean };
@@ -56,7 +57,8 @@ type DraftState = {
   question_type: (typeof TYPES)[number];
   question: string;
   points: string;
-  difficulty: LevelKey;
+  difficulty: BloomKey;
+  skill_id: string;
   explanation: string;
   rubric: string;
   source_reference: string;
@@ -70,24 +72,28 @@ function toDraft(question: QuizQuestion | null): DraftState {
       question_type: "SINGLE_CHOICE",
       question: "",
       points: "1",
-      difficulty: "NO_EXPERIENCE",
+      difficulty: "REMEMBER",
+      skill_id: "",
       explanation: "",
       rubric: "",
       source_reference: "",
       options: [
         { option_text: "", is_correct: true },
         { option_text: "", is_correct: false },
+        { option_text: "", is_correct: false },
+        { option_text: "", is_correct: false },
       ],
       correct_answers: "",
     };
   }
-  const rawDiff = question.difficulty ? question.difficulty.toUpperCase() : "NO_EXPERIENCE";
-  const normalizedDiff = LEVEL_NORMALIZATION[rawDiff] || "NO_EXPERIENCE";
+  const rawDiff = question.difficulty ? question.difficulty.toUpperCase() : "REMEMBER";
+  const normalizedDiff = LEVEL_NORMALIZATION[rawDiff] || "REMEMBER";
   return {
     question_type: question.question_type,
     question: question.question,
     points: String(question.points),
     difficulty: normalizedDiff,
+    skill_id: question.skill_id ?? "",
     explanation: question.explanation ?? "",
     rubric: question.rubric ?? "",
     source_reference: question.source_reference ?? "",
@@ -99,6 +105,8 @@ function toDraft(question: QuizQuestion | null): DraftState {
           }))
         : [
             { option_text: "", is_correct: true },
+            { option_text: "", is_correct: false },
+            { option_text: "", is_correct: false },
             { option_text: "", is_correct: false },
           ],
     correct_answers: (question.grading_config?.correct_answers ?? []).join("\n"),
@@ -136,6 +144,7 @@ function buildInput(draft: DraftState): { payload?: QuizQuestionInput; error?: s
       question: draft.question.trim(),
       points,
       difficulty: draft.difficulty,
+      skill_id: draft.skill_id.trim() ? draft.skill_id.trim() : null,
       explanation: draft.explanation.trim() || null,
       rubric: draft.rubric.trim() || null,
       source_reference: draft.source_reference.trim() || null,
@@ -153,18 +162,35 @@ export function QuizQuestionEditor({
   open,
   question,
   saving,
+  classId,
   onClose,
   onSave,
 }: {
   open: boolean;
   question: QuizQuestion | null;
   saving: boolean;
+  classId?: string;
   onClose: () => void;
   onSave: (payload: QuizQuestionInput) => Promise<void>;
 }) {
   const [draft, setDraft] = React.useState<DraftState>(() => toDraft(question));
   const [error, setError] = React.useState<string | null>(null);
   const [prevOpen, setPrevOpen] = React.useState(open);
+  const [skills, setSkills] = React.useState<Skill[]>([]);
+
+  React.useEffect(() => {
+    if (!classId || !open) return;
+    let active = true;
+    skillApi
+      .listClassSkills(classId)
+      .then((data) => {
+        if (active) setSkills(data);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [classId, open]);
 
   // Re-seed whenever the dialog opens, so a cancelled edit never leaks in.
   if (open !== prevOpen) {
@@ -252,9 +278,9 @@ export function QuizQuestionEditor({
         {/* Scrollable Body */}
         <div className="p-6 sm:p-7 overflow-y-auto flex-1">
           <div className="grid gap-3">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="qq-type">Type</Label>
+              <Label htmlFor="qq-type">Question Type</Label>
               <Select
                 value={draft.question_type}
                 onValueChange={(val) => changeType(val as DraftState["question_type"])}
@@ -272,6 +298,54 @@ export function QuizQuestionEditor({
                 </SelectContent>
               </Select>
             </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="qq-level">Cognitive Depth (Bloom)</Label>
+              <Select
+                value={draft.difficulty}
+                onValueChange={(val) =>
+                  setDraft((c) => ({ ...c, difficulty: val as DraftState["difficulty"] }))
+                }
+                disabled={saving}
+              >
+                <SelectTrigger id="qq-level" className="h-8 w-full text-xs">
+                  <SelectValue placeholder="Select level" />
+                </SelectTrigger>
+                <SelectContent>
+                  {BLOOM_LEVELS.map(({ key, label }) => (
+                    <SelectItem key={key} value={key} className="text-xs">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="qq-skill">Mapped Skill</Label>
+              <Select
+                value={draft.skill_id || "NONE"}
+                onValueChange={(val) =>
+                  setDraft((c) => ({ ...c, skill_id: val === "NONE" ? "" : val }))
+                }
+                disabled={saving}
+              >
+                <SelectTrigger id="qq-skill" className="h-8 w-full text-xs">
+                  <SelectValue placeholder="Mapped Skill" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  <SelectItem value="NONE" className="text-xs">
+                    (No specific skill)
+                  </SelectItem>
+                  {skills.map((s) => (
+                    <SelectItem key={s.id} value={s.id} className="text-xs">
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="grid gap-1.5">
               <Label htmlFor="qq-points">Points</Label>
               <Input
@@ -282,28 +356,8 @@ export function QuizQuestionEditor({
                 value={draft.points}
                 onChange={(event) => setDraft((c) => ({ ...c, points: event.target.value }))}
                 disabled={saving}
+                className="h-8 text-xs"
               />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="qq-level">Difficulty</Label>
-              <Select
-                value={draft.difficulty}
-                onValueChange={(val) =>
-                  setDraft((c) => ({ ...c, difficulty: val as DraftState["difficulty"] }))
-                }
-                disabled={saving}
-              >
-                <SelectTrigger id="qq-level" className="h-8 w-full text-xs">
-                  <SelectValue placeholder="Select difficulty" />
-                </SelectTrigger>
-                <SelectContent>
-                  {SKILL_LEVELS.map(({ key, label }) => (
-                    <SelectItem key={key} value={key} className="text-xs">
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
           </div>
 

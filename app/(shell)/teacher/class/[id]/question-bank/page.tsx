@@ -25,9 +25,7 @@ import {
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -53,7 +51,6 @@ import {
   ArrowLeft,
   HelpCircle,
   BookOpen,
-  PenLine,
   Info,
 } from "lucide-react";
 
@@ -158,13 +155,6 @@ function getBloomTier(difficulty: string): "REMEMBER" | "UNDERSTAND" | "APPLY" |
   return "ANALYZE";
 }
 
-// AI-206 stores answer-cue flags inside grading_config; BankQuestion has no
-// dedicated column, so the card reads them from there.
-function getValidationFlags(q: BankQuestion): string[] {
-  const raw = q.grading_config?.validation_flags;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((flag): flag is string => typeof flag === "string");
-}
 
 const TYPE_CONFIG: Record<
   string,
@@ -279,113 +269,20 @@ export default function QuestionBankPage() {
 
   // Modals & Modes
   const [isQuestionModalOpen, setIsQuestionModalOpen] = React.useState(false);
-  const [modalMode, setModalMode] = React.useState<"MANUAL" | "AI_GEN">("MANUAL");
   const [isDoubtsModalOpen, setIsDoubtsModalOpen] = React.useState(false);
   const [showAdvancedManual, setShowAdvancedManual] = React.useState(false);
   const [questionToDelete, setQuestionToDelete] = React.useState<BankQuestion | null>(null);
 
-  // Generation Form States
-  const [questionsPerSkill, setQuestionsPerSkill] = React.useState<number>(15);
-  const [isCustomCount, setIsCustomCount] = React.useState<boolean>(false);
-  const [aiGenSkillTarget, setAiGenSkillTarget] = React.useState<string>("ALL");
-  const [aiGenTypes, setAiGenTypes] = React.useState<QuestionType[]>([
-    "SINGLE_CHOICE",
-    "MULTIPLE_CHOICE",
-    "FILL_IN_BLANK",
-  ]);
-  const [bloomAllocation, setBloomAllocation] = React.useState<Record<string, number>>({
-    REMEMBER: 50,
-    UNDERSTAND: 30,
-    APPLY: 20,
-  });
-  const [isGenerating, setIsGenerating] = React.useState(false);
-
-  const getExactCountsForSkill = React.useCallback(
-    (total: number, allocations: Record<string, number>): Record<string, number> => {
-      const keys = ["REMEMBER", "UNDERSTAND", "APPLY"];
-      const items = keys.map((k) => {
-        const pct = allocations[k] ?? 0;
-        const exact = (total * pct) / 100;
-        return {
-          key: k,
-          pct,
-          floor: Math.floor(exact),
-          rem: exact - Math.floor(exact),
-        };
-      });
-
-      const totalFloor = items.reduce((acc, it) => acc + it.floor, 0);
-      let remainder = total - totalFloor;
-
-      const sorted = [...items].sort((a, b) => b.rem - a.rem || b.pct - a.pct);
-
-      const result: Record<string, number> = {};
-      items.forEach((it) => {
-        result[it.key] = it.floor;
-      });
-
-      for (let i = 0; i < sorted.length && remainder > 0; i++) {
-        if (sorted[i].pct > 0) {
-          result[sorted[i].key] += 1;
-          remainder -= 1;
-        }
-      }
-      return result;
-    },
-    []
-  );
-
-  const handleBloomSliderChange = (level: string, newValue: number) => {
-    setBloomAllocation((prev) => {
-      const val = Math.max(0, Math.min(100, Math.round(newValue)));
-      const otherKeys = Object.keys(prev).filter((k) => k !== level);
-      const otherSum = otherKeys.reduce((acc, k) => acc + prev[k], 0);
-
-      const updated: Record<string, number> = { ...prev, [level]: val };
-      const remaining = 100 - val;
-
-      if (otherSum === 0) {
-        const split = Math.floor(remaining / otherKeys.length);
-        otherKeys.forEach((k, idx) => {
-          updated[k] = idx === 0 ? remaining - split * (otherKeys.length - 1) : split;
-        });
-      } else {
-        let accumulated = 0;
-        otherKeys.forEach((k, idx) => {
-          if (idx === otherKeys.length - 1) {
-            updated[k] = Math.max(0, remaining - accumulated);
-          } else {
-            const ratio = prev[k] / otherSum;
-            const allocated = Math.round(remaining * ratio);
-            updated[k] = Math.max(0, allocated);
-            accumulated += allocated;
-          }
-        });
-      }
-      return updated;
-    });
-  };
-
-  const toggleGenType = (type: QuestionType) => {
-    setAiGenTypes((prev) => {
-      if (prev.includes(type)) {
-        if (prev.length <= 1) return prev;
-        return prev.filter((t) => t !== type);
-      }
-      return [...prev, type];
-    });
-  };
-
-  // Misconception Form States (Content Gap integration)
+  // Misconception Form States (Student Doubts)
   const [uncoveredOnly, setUncoveredOnly] = React.useState<boolean>(true);
   const [dismissedPatterns, setDismissedPatterns] = React.useState<string[]>([]);
   const [questionsPerTheme, setQuestionsPerTheme] = React.useState<number>(2);
   const [isCustomPerTheme, setIsCustomPerTheme] = React.useState<boolean>(false);
   const [isMining, setIsMining] = React.useState(false);
+  const [isLoadingPatterns, setIsLoadingPatterns] = React.useState(false);
   const [detectedPatterns, setDetectedPatterns] = React.useState<
     { pattern: string; inquiry_count: number; sample_question?: string }[]
   >([]);
-  const [isLoadingPatterns, setIsLoadingPatterns] = React.useState(false);
 
   // Question Form State (Add / Edit)
   const [editingQuestion, setEditingQuestion] = React.useState<BankQuestion | null>(null);
@@ -510,6 +407,41 @@ export default function QuestionBankPage() {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const openEditQuestionModal = (q: BankQuestion) => {
+    setEditingQuestion(q);
+    setFormType(q.question_type);
+    setFormPrompt(q.question);
+    setFormPoints(q.points);
+    setFormDifficulty(getBloomTier(q.difficulty));
+    setFormSkillId(q.skill_id || "");
+    setFormExplanation(q.explanation || "");
+    setFormRubric(q.rubric || "");
+    setFormSourceRef(q.source_reference || "");
+    setShowAdvancedManual(Boolean(q.explanation || q.source_reference));
+
+    if (q.question_type === "FILL_IN_BLANK") {
+      setFormFillAnswers(q.correct_answers ? q.correct_answers.join(" | ") : "");
+      setFormOptions([]);
+    } else {
+      const opts = (q.options || []).map((o) => ({
+        option_label: o.option_label,
+        option_text: o.option_text,
+        is_correct: o.is_correct,
+      }));
+      setFormOptions(
+        opts.length > 0
+          ? opts
+          : [
+              { option_label: "A", option_text: "", is_correct: true },
+              { option_label: "B", option_text: "", is_correct: false },
+              { option_label: "C", option_text: "", is_correct: false },
+              { option_label: "D", option_text: "", is_correct: false },
+            ]
+      );
+    }
+    setIsQuestionModalOpen(true);
+  };
+
   const getCoveredCountForPattern = React.useCallback(
     (pattern: string) => {
       const pLower = pattern.toLowerCase();
@@ -565,94 +497,6 @@ export default function QuestionBankPage() {
     }
   };
 
-  const openAddQuestionModal = (
-    defaultSkillId?: string,
-    defaultMode: "MANUAL" | "AI_GEN" = "MANUAL"
-  ) => {
-    setEditingQuestion(null);
-    setModalMode(defaultMode);
-
-    const effectiveSkillId =
-      defaultSkillId && defaultSkillId !== "UNASSIGNED" && defaultSkillId !== "ALL"
-        ? defaultSkillId
-        : selectedSkillId && selectedSkillId !== "UNASSIGNED" && selectedSkillId !== "ALL"
-        ? selectedSkillId
-        : skills[0]?.id || "";
-
-    setFormSkillId(effectiveSkillId);
-
-    if (defaultSkillId && defaultSkillId !== "UNASSIGNED" && defaultSkillId !== "ALL") {
-      setAiGenSkillTarget(defaultSkillId);
-    } else if (selectedSkillId && selectedSkillId !== "UNASSIGNED" && selectedSkillId !== "ALL") {
-      setAiGenSkillTarget(selectedSkillId);
-    } else {
-      setAiGenSkillTarget("ALL");
-    }
-    setQuestionsPerSkill(15);
-    setIsCustomCount(false);
-    setAiGenTypes(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "FILL_IN_BLANK"]);
-    setBloomAllocation({ REMEMBER: 50, UNDERSTAND: 30, APPLY: 20 });
-
-    setFormType("SINGLE_CHOICE");
-    setFormPrompt("");
-    setFormPoints(1.0);
-    setFormDifficulty("REMEMBER");
-    setFormExplanation("");
-    setFormRubric("");
-    setFormSourceRef("");
-    setShowAdvancedManual(false);
-    setFormOptions([
-      { option_label: "A", option_text: "", is_correct: true },
-      { option_label: "B", option_text: "", is_correct: false },
-      { option_label: "C", option_text: "", is_correct: false },
-      { option_label: "D", option_text: "", is_correct: false },
-    ]);
-    setFormFillAnswers("");
-    setIsQuestionModalOpen(true);
-  };
-
-  const handleGenerateAi = async () => {
-    try {
-      if (aiGenTypes.length === 0) {
-        setError("Please select at least one question format (e.g. Single Choice).");
-        return;
-      }
-
-      setIsGenerating(true);
-      setError(null);
-
-      // Determine target skills
-      let targetSkillIds: string[] = [];
-      if (currentSkill) {
-        targetSkillIds = [currentSkill.id];
-      } else if (aiGenSkillTarget && aiGenSkillTarget !== "ALL") {
-        targetSkillIds = [aiGenSkillTarget];
-      }
-
-      const totalTargetSkills =
-        targetSkillIds.length > 0 ? targetSkillIds.length : (skills.length || 1);
-      const expectedTotal = questionsPerSkill * totalTargetSkills;
-      const exactBreakdown = getExactCountsForSkill(questionsPerSkill, bloomAllocation);
-
-      const res = await questionBankApi.generateFromDocuments(classId, {
-        document_ids: [],
-        skill_ids: targetSkillIds,
-        question_types: aiGenTypes,
-        difficulty_levels: ["REMEMBER", "UNDERSTAND", "APPLY"],
-        questions_per_level: exactBreakdown,
-        num_questions: expectedTotal,
-        questions_per_skill: questionsPerSkill,
-      });
-      setSuccessNotice(`Generated and added ${res.length} question(s) (${questionsPerSkill} per skill) to the Question Bank!`);
-      setIsQuestionModalOpen(false);
-      await reloadData();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Question generation failed");
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
   const handleMineMisconceptions = async () => {
     try {
       setIsMining(true);
@@ -674,42 +518,6 @@ export default function QuestionBankPage() {
     } finally {
       setIsMining(false);
     }
-  };
-
-  const openEditQuestionModal = (q: BankQuestion) => {
-    setEditingQuestion(q);
-    setModalMode("MANUAL");
-    setFormType(q.question_type);
-    setFormPrompt(q.question);
-    setFormPoints(q.points);
-    setFormDifficulty(getBloomTier(q.difficulty));
-    setFormSkillId(q.skill_id || "");
-    setFormExplanation(q.explanation || "");
-    setFormRubric(q.rubric || "");
-    setFormSourceRef(q.source_reference || "");
-    setShowAdvancedManual(Boolean(q.explanation || q.source_reference));
-
-    if (q.question_type === "FILL_IN_BLANK") {
-      setFormFillAnswers(q.correct_answers ? q.correct_answers.join(" | ") : "");
-      setFormOptions([]);
-    } else {
-      const opts = (q.options || []).map((o) => ({
-        option_label: o.option_label,
-        option_text: o.option_text,
-        is_correct: o.is_correct,
-      }));
-      setFormOptions(
-        opts.length > 0
-          ? opts
-          : [
-              { option_label: "A", option_text: "", is_correct: true },
-              { option_label: "B", option_text: "", is_correct: false },
-              { option_label: "C", option_text: "", is_correct: false },
-              { option_label: "D", option_text: "", is_correct: false },
-            ]
-      );
-    }
-    setIsQuestionModalOpen(true);
   };
 
   const handleSaveQuestion = async () => {
@@ -794,20 +602,10 @@ export default function QuestionBankPage() {
               type="button"
               variant="outline"
               onClick={() => openDoubtsModal()}
-              className="h-9 gap-1.5 border-white/25 bg-transparent px-3.5 text-white hover:bg-white/10 hover:text-white"
-              title="Generate probe questions from real student doubts and inquiries"
+              className="h-9 gap-1.5 border-indigo-200 text-indigo-700 bg-white hover:bg-indigo-50 font-medium text-xs shadow-xs"
             >
-              <HelpCircle className="h-4 w-4" />
-              From Student Doubts
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => openAddQuestionModal(currentSkill?.id)}
-              className="h-9 gap-1.5 border-white bg-white px-3.5 text-[var(--brand-ink)] hover:bg-[#E5EFF8] hover:text-[var(--brand-ink)] font-semibold shadow-sm"
-            >
-              <Plus className="h-4 w-4" />
-              Add Question
+              <HelpCircle className="size-3.5 text-indigo-600" />
+              <span>From Student Doubts</span>
             </Button>
           </div>
         }
@@ -887,24 +685,8 @@ export default function QuestionBankPage() {
                 <Folder className="w-12 h-12 mx-auto text-slate-300 mb-3" />
                 <h3 className="text-base font-semibold text-slate-800">No skill folders available</h3>
                 <p className="text-sm mt-1 text-slate-500 max-w-md mx-auto">
-                  Add skills in the Skills & Rubrics tab or generate questions from course materials to build your repository.
+                  Add skills in the Skills & Rubrics tab or create an assessment quiz to build your question repository.
                 </p>
-                <div className="mt-4 flex items-center justify-center gap-2">
-                  <button
-                    onClick={() => openAddQuestionModal(undefined, "AI_GEN")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition"
-                  >
-                    <Layers className="w-4 h-4" />
-                    Generate Questions
-                  </button>
-                  <button
-                    onClick={() => openAddQuestionModal(undefined, "MANUAL")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-                  >
-                    <PenLine className="w-4 h-4" />
-                    Write Manually
-                  </button>
-                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1039,24 +821,8 @@ export default function QuestionBankPage() {
                 <p className="text-sm mt-1 text-slate-500 max-w-md mx-auto">
                   {search || typeFilter || difficultyFilter
                     ? "Try adjusting your cognitive level or search keywords."
-                    : "Generate or add questions to populate this skill domain."}
+                    : "Questions synthesized from Quizzes, imported via Excel, or mined from Student Doubts will appear in this folder."}
                 </p>
-                <div className="mt-4 flex items-center justify-center gap-2">
-                  <button
-                    onClick={() => openAddQuestionModal(currentSkill?.id, "AI_GEN")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition"
-                  >
-                    <Layers className="w-4 h-4" />
-                    Generate Questions
-                  </button>
-                  <button
-                    onClick={() => openAddQuestionModal(currentSkill?.id, "MANUAL")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-                  >
-                    <PenLine className="w-4 h-4" />
-                    Write Manually
-                  </button>
-                </div>
               </div>
             ) : (
               <div ref={listTopRef} className="space-y-4">
@@ -1097,10 +863,9 @@ export default function QuestionBankPage() {
                           </span>
 
                           {/* Skill Tag */}
-                          {(q.skill_code || q.skill_name) && (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1">
-                              <Layers className="w-3 h-3 text-slate-500" />
-                              {q.skill_code || q.skill_name}
+                          {(q.skill_name || q.skill_code) && (
+                            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                              {q.skill_name || q.skill_code}
                             </span>
                           )}
 
@@ -1112,17 +877,6 @@ export default function QuestionBankPage() {
                                 : q.source_type === "EXCEL_IMPORT"
                                 ? "Excel Import"
                                 : "Manual"}
-                            </span>
-                          )}
-
-                          {/* Answer-cue flags (AI-206) */}
-                          {getValidationFlags(q).length > 0 && (
-                            <span
-                              className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1"
-                              title="A student who has not studied the material could pick this answer from the item's shape. Review the options before approving."
-                            >
-                              <AlertCircle className="w-3 h-3" />
-                              {getValidationFlags(q).join(", ")}
                             </span>
                           )}
                         </div>
@@ -1258,12 +1012,11 @@ export default function QuestionBankPage() {
 
                           {isExpanded && (
                             <div className="mt-2.5 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700">
-                              {(q.skill_code || q.skill_name) && (
+                              {(q.skill_name || q.skill_code) && (
                                 <div className="flex items-center gap-2">
                                   <span className="font-semibold text-slate-900 shrink-0">Skill: </span>
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
-                                    <Layers className="w-3 h-3 text-indigo-600" />
-                                    {q.skill_code ? `${q.skill_code} - ${q.skill_name || ""}` : q.skill_name}
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
+                                    {q.skill_name || q.skill_code}
                                   </span>
                                 </div>
                               )}
@@ -1339,26 +1092,20 @@ export default function QuestionBankPage() {
                   <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
                     {editingQuestion ? (
                       <Edit3 className="size-5" />
-                    ) : modalMode === "AI_GEN" ? (
-                      <Layers className="size-5" />
                     ) : (
                       <Plus className="size-5" />
                     )}
                   </div>
                   <div>
                     <h2 className="text-lg font-bold text-slate-900">
-                      {editingQuestion
-                        ? "Edit Question"
-                        : modalMode === "AI_GEN"
-                        ? "Generate Questions"
-                        : "Add Question to Bank"}
+                      {editingQuestion ? "Edit Question" : "Add Question to Bank"}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {editingQuestion
                         ? "Update question stem, choices, cognitive level, and rubrics."
                         : currentSkill
                         ? `Skill: ${currentSkill.name}`
-                        : "Create items manually or generate from course materials."}
+                        : "Create a question item manually to store in this class question bank."}
                     </p>
                   </div>
                 </div>
@@ -1369,42 +1116,10 @@ export default function QuestionBankPage() {
                   <X className="w-5 h-5" />
                 </button>
               </div>
-
-              {/* Mode Switcher Tabs (Only when creating a new question) */}
-              {!editingQuestion && (
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg max-w-xs sm:max-w-sm">
-                  <button
-                    type="button"
-                    onClick={() => setModalMode("MANUAL")}
-                    className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                      modalMode === "MANUAL"
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    <PenLine className="w-4 h-4 text-slate-600" />
-                    Write Manually
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalMode("AI_GEN")}
-                    className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                      modalMode === "AI_GEN"
-                        ? "bg-white text-indigo-700 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    <Layers className="w-4 h-4 text-indigo-600" />
-                    Auto-Generate
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* SCROLLABLE MODAL BODY */}
             <div className="p-6 sm:p-8 overflow-y-auto flex-1 space-y-4">
-              {/* TAB 1: MANUAL QUESTION FORM */}
-              {modalMode === "MANUAL" ? (
               <div className="space-y-4">
                 {/* Type & Cognitive Level Row */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1660,261 +1375,6 @@ export default function QuestionBankPage() {
                   )}
                 </div>
               </div>
-            ) : (
-              /* TAB 2: AI GENERATE FORM (Repository-focused, 3 clean steps) */
-              <div className="space-y-4">
-                {/* 1. Target Skill / Destination */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    1. Target Skill Destination
-                  </label>
-                  {currentSkill ? (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-                        Current Skill Folder
-                      </span>
-                      <span className="text-sm font-bold text-slate-800">
-                        {currentSkill.name}
-                      </span>
-                    </div>
-                  ) : (
-                    <Select
-                      value={aiGenSkillTarget}
-                      onValueChange={(val) => setAiGenSkillTarget(val)}
-                    >
-                      <SelectTrigger className="w-full h-9 text-sm bg-white">
-                        <SelectValue placeholder="Target Skill" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-60">
-                        <SelectItem value="ALL">All Skills (Balanced distribution across syllabus)</SelectItem>
-                        {skills.length > 0 && (
-                          <SelectGroup>
-                            <SelectLabel>Or select a specific skill folder:</SelectLabel>
-                            {skills.map((s) => (
-                              <SelectItem key={s.id} value={s.id}>
-                                {s.name}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-
-                {/* 2. Number of Questions per Skill */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      2. Questions per Skill
-                    </label>
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      {currentSkill || (aiGenSkillTarget && aiGenSkillTarget !== "ALL")
-                        ? "Saved to selected folder"
-                        : `Each of ${skills.length} skills gets this amount`}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-2">
-                    {[15, 30, 45, 60].map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        onClick={() => {
-                          setQuestionsPerSkill(count);
-                          setIsCustomCount(false);
-                        }}
-                        className={`py-2 rounded-lg border text-xs font-semibold transition ${
-                          !isCustomCount && questionsPerSkill === count
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                        }`}
-                      >
-                        {count}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setIsCustomCount(true)}
-                      className={`py-2 rounded-lg border text-xs font-semibold transition ${
-                        isCustomCount
-                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      Custom
-                    </button>
-                  </div>
-                  {isCustomCount && (
-                    <div className="flex items-center gap-2 pt-1.5">
-                      <input
-                        type="number"
-                        min={1}
-                        max={150}
-                        value={questionsPerSkill}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setQuestionsPerSkill(Math.min(150, Math.max(1, val || 1)));
-                        }}
-                        placeholder="e.g. 50"
-                        className="w-24 px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                      />
-                      <span className="text-xs text-slate-500">questions per skill (1 - 150)</span>
-                    </div>
-                  )}
-
-                  {/* Dynamic Distribution Guidance */}
-                  <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 mt-2">
-                    <Info className="w-4 h-4 text-indigo-500 shrink-0" />
-                    <span>
-                      {currentSkill ? (
-                        <>Will generate <strong>{questionsPerSkill}</strong> question(s) strictly for <strong>{currentSkill.name}</strong> (Total: {questionsPerSkill} questions).</>
-                      ) : aiGenSkillTarget !== "ALL" ? (
-                        <>Will generate <strong>{questionsPerSkill}</strong> question(s) strictly for <strong>{skills.find((s) => s.id === aiGenSkillTarget)?.name || "the selected folder"}</strong> (Total: {questionsPerSkill} questions).</>
-                      ) : (
-                        skills.length > 0 ? (
-                          <>Will generate <strong>{questionsPerSkill}</strong> questions for each of the <strong>{skills.length} course skills</strong> (Total: <strong>{questionsPerSkill * skills.length} questions</strong> saved across all folders).</>
-                        ) : (
-                          <>Will generate <strong>{questionsPerSkill}</strong> questions across course learning modules.</>
-                        )
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 3. Question Formats */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    3. Question Formats
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {[
-                      {
-                        type: "SINGLE_CHOICE" as QuestionType,
-                        label: "Single Choice",
-                        desc: "1 correct answer out of 4 options",
-                      },
-                      {
-                        type: "MULTIPLE_CHOICE" as QuestionType,
-                        label: "Multiple Choice",
-                        desc: "Checkbox format · 2 or more correct options",
-                      },
-                      {
-                        type: "FILL_IN_BLANK" as QuestionType,
-                        label: "Fill in Blank",
-                        desc: "Text input · Short answer / code completion",
-                      },
-                    ].map((item) => {
-                      const isSelected = aiGenTypes.includes(item.type);
-                      return (
-                        <button
-                          key={item.type}
-                          type="button"
-                          onClick={() => toggleGenType(item.type)}
-                          className={`p-2.5 rounded-lg border text-left transition flex flex-col justify-between ${
-                            isSelected
-                              ? "border-indigo-600 bg-indigo-50/60 ring-1 ring-indigo-500"
-                              : "border-slate-200 bg-white hover:bg-slate-50"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between w-full">
-                            <span className="text-xs font-bold text-slate-800">{item.label}</span>
-                            <input
-                              type="checkbox"
-                              readOnly
-                              checked={isSelected}
-                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer"
-                            />
-                          </div>
-                          <span className="text-[11px] text-slate-500 mt-1 leading-snug">{item.desc}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 4. Cognitive Depth Focus */}
-                <div className="space-y-2.5 pt-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    4. Cognitive Depth Allocation
-                  </label>
-
-                  <div className="space-y-2.5 bg-slate-50/70 border border-slate-200/80 rounded-xl p-3.5">
-                    {[
-                      {
-                        key: "REMEMBER",
-                        label: "Remember",
-                        sub: "Recall & Syntax",
-                        color: "accent-indigo-600",
-                        badgeBg: "bg-indigo-50 text-indigo-700 border-indigo-200",
-                      },
-                      {
-                        key: "UNDERSTAND",
-                        label: "Understand",
-                        sub: "Concepts & Semantics",
-                        color: "accent-sky-600",
-                        badgeBg: "bg-sky-50 text-sky-700 border-sky-200",
-                      },
-                      {
-                        key: "APPLY",
-                        label: "Apply",
-                        sub: "Problem-Solving & Code",
-                        color: "accent-emerald-600",
-                        badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
-                      },
-                    ].map((lvl) => {
-                      const val = bloomAllocation[lvl.key] ?? 25;
-                      const exactCounts = getExactCountsForSkill(questionsPerSkill, bloomAllocation);
-                      const qCountPerSkill = exactCounts[lvl.key] ?? 0;
-                      const totalQCount =
-                        currentSkill || (aiGenSkillTarget && aiGenSkillTarget !== "ALL")
-                          ? qCountPerSkill
-                          : qCountPerSkill * (skills.length || 1);
-
-                      return (
-                        <div key={lvl.key} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-semibold text-slate-800">{lvl.label}</span>
-                              <span className="text-[11px] text-slate-400">({lvl.sub})</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] font-semibold text-slate-700">
-                                {qCountPerSkill === 0 ? (
-                                  "0 questions"
-                                ) : (
-                                  <>
-                                    {qCountPerSkill} {qCountPerSkill === 1 ? "question" : "questions"}
-                                    {!currentSkill && aiGenSkillTarget === "ALL" && skills.length > 1 && (
-                                      <span className="text-slate-400 font-normal"> ({totalQCount} total)</span>
-                                    )}
-                                  </>
-                                )}
-                              </span>
-                              <span
-                                className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${lvl.badgeBg}`}
-                              >
-                                {val}%
-                              </span>
-                            </div>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={5}
-                            value={val}
-                            onChange={(e) =>
-                              handleBloomSliderChange(lvl.key, Number(e.target.value))
-                            }
-                            className={`w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer ${lvl.color}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
             </div>
 
             {/* STICKY / FIXED FOOTER */}
@@ -1926,42 +1386,21 @@ export default function QuestionBankPage() {
               >
                 Cancel
               </button>
-              {modalMode === "MANUAL" ? (
-                <button
-                  type="button"
-                  disabled={isSubmittingQuestion}
-                  onClick={handleSaveQuestion}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition shadow-sm"
-                >
-                  {isSubmittingQuestion ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <span>{editingQuestion ? "Update Question" : "Save Question"}</span>
-                  )}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={handleGenerateAi}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition shadow-sm"
-                >
-                  {isGenerating ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      Generating Questions...
-                    </>
-                  ) : (
-                    <>
-                      <Layers className="w-4 h-4" />
-                      Generate Questions
-                    </>
-                  )}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={isSubmittingQuestion}
+                onClick={handleSaveQuestion}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition shadow-sm"
+              >
+                {isSubmittingQuestion ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <span>{editingQuestion ? "Update Question" : "Save Question"}</span>
+                )}
+              </button>
             </div>
           </div>
         </div>
@@ -2060,7 +1499,7 @@ export default function QuestionBankPage() {
               </p>
             </div>
 
-            {/* Active Misconception Themes Overview (Solution C) */}
+            {/* Active Misconception Themes Overview */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-slate-700">
@@ -2146,7 +1585,7 @@ export default function QuestionBankPage() {
               )}
             </div>
 
-            {/* Questions per Theme (Matching AI Gen Question) */}
+            {/* Questions per Theme */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -2207,7 +1646,7 @@ export default function QuestionBankPage() {
                 </div>
               )}
 
-              {/* Dynamic Distribution Guidance (Similar to AI Gen Question) */}
+              {/* Dynamic Distribution Guidance */}
               <div className="flex items-center gap-2 text-xs text-slate-600 bg-indigo-50/70 border border-indigo-200/80 rounded-xl px-3.5 py-2.5 mt-2">
                 <Info className="w-4 h-4 text-indigo-600 shrink-0" />
                 <span>
