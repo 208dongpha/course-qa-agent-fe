@@ -6,6 +6,7 @@ import { Search, BotMessageSquare } from "lucide-react";
 import { useParams } from "next/navigation";
 import { FileTypeIcon, fileTypeTone } from "@/components/shared/FileTypeIcon";
 import { SyllabusRoadmap } from "@/components/shared/SyllabusTable";
+import { SkillsYouWillGain } from "@/components/skills/skills-you-will-gain";
 import { studentApi, type ClassDocument } from "@/lib/student-api";
 
 function formatSize(bytes: number): string {
@@ -143,6 +144,8 @@ export default function StudentClassSyllabusPage() {
           </div>
         )}
       </section>
+
+      <SkillsYouWillGain classId={id} />
     </div>
   );
 }
