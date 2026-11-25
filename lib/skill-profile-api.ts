@@ -44,6 +44,7 @@ export type StudentClassSkill = {
   code: string;
   name: string;
   group_name: string | null;
+  description: string | null;
   assessed: boolean;
   status: AttainmentStatus;
   level: SkillLevel | null;
