@@ -25,7 +25,7 @@ export default function QuizzesPage() {
     <div className="flex flex-1 flex-col">
       <ClassPageHeader
         title="Quizzes"
-        subtitle="Generate standardized assessments from Question Bank blueprint matrix or import from Excel."
+        subtitle="Generate standardized assessments or import from Excel."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button

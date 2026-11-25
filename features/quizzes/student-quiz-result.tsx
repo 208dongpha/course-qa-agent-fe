@@ -546,11 +546,11 @@ function QuestionReview({ question }: { question: QuizQuestionResult }) {
             <div className="flex gap-2 rounded-md bg-[#F4F7FA] px-3 py-2 text-sm text-slate-700">
               <Lightbulb className="mt-0.5 size-4 shrink-0 text-[#294D72]" aria-hidden="true" />
               <div className="space-y-1">
-                {(question.skill_code || question.skill_name) && (
+                {(question.skill_name || question.skill_code) && (
                   <p className="text-xs text-slate-600">
                     <span className="font-semibold text-slate-900">Skill: </span>
                     <span className="font-medium text-indigo-700">
-                      {question.skill_code ? `${question.skill_code} - ${question.skill_name || ""}` : question.skill_name}
+                      {question.skill_name || question.skill_code}
                     </span>
                   </p>
                 )}

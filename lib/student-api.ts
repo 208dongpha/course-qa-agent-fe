@@ -101,12 +101,21 @@ export type ClassDocument = {
   created_at: string;
 };
 
+export type UnitSkill = {
+  skill_id: string;
+  skill_name: string;
+  level: string;
+  level_index?: number;
+  is_starred?: boolean;
+};
+
 export type SyllabusUnit = {
   id: string;
   unit_number: number;
   unit_title: string;
   description: string | null;
   content: string;
+  skills?: UnitSkill[];
 };
 
 export type ClassSyllabusRoadmap = {

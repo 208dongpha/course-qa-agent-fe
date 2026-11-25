@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-  AlertCircle,
   ArrowLeft,
   BarChart3,
   BookOpen,
@@ -11,7 +10,6 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Layers,
   LoaderCircle,
   PencilLine,
   Plus,
@@ -719,21 +717,9 @@ export function QuizReview({ classId, quizId }: { classId: string; quizId: strin
                           </span>
 
                           {/* Skill Tag */}
-                          {(question.skill_code || question.skill_name) && (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1">
-                              <Layers className="w-3 h-3 text-slate-500" />
-                              {question.skill_code || question.skill_name}
-                            </span>
-                          )}
-
-                          {/* Validation flags */}
-                          {question.validation_flags && question.validation_flags.length > 0 && (
-                            <span
-                              className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1"
-                              title="Review this question before approving."
-                            >
-                              <AlertCircle className="w-3 h-3" />
-                              {question.validation_flags.join(", ")}
+                          {(question.skill_name || question.skill_code) && (
+                            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                              {question.skill_name || question.skill_code}
                             </span>
                           )}
                         </div>
@@ -887,12 +873,11 @@ export function QuizReview({ classId, quizId }: { classId: string; quizId: strin
 
                           {isExpanded && (
                             <div className="mt-2.5 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700">
-                              {(question.skill_code || question.skill_name) && (
+                              {(question.skill_name || question.skill_code) && (
                                 <div className="flex items-center gap-2">
                                   <span className="font-semibold text-slate-900 shrink-0">Skill: </span>
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
-                                    <Layers className="w-3 h-3 text-indigo-600" />
-                                    {question.skill_code ? `${question.skill_code} - ${question.skill_name || ""}` : question.skill_name}
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
+                                    {question.skill_name || question.skill_code}
                                   </span>
                                 </div>
                               )}
@@ -960,6 +945,7 @@ export function QuizReview({ classId, quizId }: { classId: string; quizId: strin
       <QuizQuestionEditor
         open={editorOpen}
         question={editing}
+        classId={classId}
         saving={savingQuestion}
         onClose={() => {
           setEditorOpen(false);

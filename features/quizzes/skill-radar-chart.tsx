@@ -224,6 +224,8 @@ export function SkillRadarChart({ radarItems }: SkillRadarChartProps) {
                   const isRight = x > center + 10;
                   const isLeft = x < center - 10;
                   const textAnchor = isRight ? "start" : isLeft ? "end" : "middle";
+                  const labelText = item.skill_name || item.skill_code || "";
+                  const displayLabel = labelText.length > 20 ? labelText.slice(0, 18) + "…" : labelText;
                   return (
                     <text
                       key={i}
@@ -233,7 +235,8 @@ export function SkillRadarChart({ radarItems }: SkillRadarChartProps) {
                       dominantBaseline="central"
                       className="text-[11px] font-semibold fill-slate-700"
                     >
-                      {item.skill_code}
+                      <title>{labelText}</title>
+                      {displayLabel}
                     </text>
                   );
                 })}
@@ -288,9 +291,6 @@ export function SkillRadarChart({ radarItems }: SkillRadarChartProps) {
                       <h4 className="text-xs font-bold text-slate-900">
                         {item.skill_name || item.skill_code}
                       </h4>
-                      <span className="text-[10px] font-mono font-medium text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                        {item.skill_code}
-                      </span>
                     </div>
                   </div>
 
