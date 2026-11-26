@@ -65,6 +65,30 @@ async function openClassSource(citation: ChatCitation) {
   }
 }
 
+function isSpreadsheetOrSyllabusTitle(citation: ChatCitation): boolean {
+  if (citation.kind !== 'curriculum') return false;
+  const title = cleanCitationText(citation.title).toLowerCase();
+  return Boolean(
+    title &&
+      (title.endsWith('.xlsx') ||
+        title.endsWith('.xls') ||
+        title.endsWith('.csv') ||
+        title.includes('syllabus')),
+  );
+}
+
+/**
+ * Curriculum citations that navigate to the class Syllabus page instead of the
+ * cited file. Shared with message rendering so the hide rule cannot drift.
+ */
+export function isSyllabusCitation(citation: ChatCitation): boolean {
+  if (citation.kind !== 'curriculum') return false;
+  // CitationChip.handleClick opens a normalized URL before considering the
+  // syllabus route, so a URL-bearing citation never reaches the Syllabus page.
+  if (normalizeCitationUrl(citation.url)) return false;
+  return isSpreadsheetOrSyllabusTitle(citation);
+}
+
 export function CitationChip({
   citation,
 }: {
@@ -82,16 +106,8 @@ export function CitationChip({
     ? citationCurriculumLabel(citation)
     : cleanCitationText(citation.title) || 'Source';
   const label = [markerLabel, displayLabel].filter(Boolean).join(' ');
-  const sourceTitle = cleanCitationText(citation.title).toLowerCase();
 
-  const isSpreadsheetOrSyllabus = Boolean(
-    isCurriculum &&
-      sourceTitle &&
-      (sourceTitle.endsWith('.xlsx') ||
-        sourceTitle.endsWith('.xls') ||
-        sourceTitle.endsWith('.csv') ||
-        sourceTitle.includes('syllabus'))
-  );
+  const isSpreadsheetOrSyllabus = isSyllabusCitation(citation);
 
   const syllabusPath = React.useMemo(() => {
     if (pathname && pathname.includes('/class/')) {
