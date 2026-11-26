@@ -16,6 +16,9 @@ export type ChatQuota = {
   used: number;
   remaining: number | null;
   resets_at: string | null;
+  /** Question word bounds (AI-141); absent on an older backend. */
+  min_words?: number;
+  max_words?: number;
 };
 
 export function getChatQuota(): Promise<ChatQuota> {
