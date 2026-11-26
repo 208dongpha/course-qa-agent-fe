@@ -30,6 +30,7 @@ import {
   ADMIN_BTN_SECONDARY,
 } from "@/components/shared/AdminPageShell";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { SkeletonRows } from "@/components/shared/page-skeleton";
 import { Modal } from "@/components/shared/Modal";
 import { ViewSkillInfoModal } from "@/components/skills/ViewSkillInfoModal";
 import { cn } from "@/lib/utils";
@@ -556,9 +557,8 @@ function AdminSkillsContent() {
 
           {/* Groups Grid */}
           {loadingGroups ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-slate-500 flex items-center justify-center gap-2">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-              Loading skill domains...
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <SkeletonRows rows={6} columns={3} />
             </div>
           ) : filteredGroups.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
