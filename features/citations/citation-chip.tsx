@@ -6,8 +6,6 @@ import { toast } from 'sonner';
 import { AUTH_TOKEN_KEY } from '@/components/ui/nav-config';
 import {
   citationCurriculumLabel,
-  citationFullDescription,
-  citationShortInlineLabel,
   cleanCitationText,
   normalizeCitationUrl,
 } from '@/lib/citations';
@@ -69,13 +67,8 @@ async function openClassSource(citation: ChatCitation) {
 
 export function CitationChip({
   citation,
-  variant = 'chip',
-  marker,
 }: {
   citation: ChatCitation;
-  variant?: 'chip' | 'inline';
-  /** Exact marker clicked inline; aliases remain available in the citation. */
-  marker?: number;
 }) {
   const pathname = usePathname();
   const params = useParams();
@@ -89,7 +82,6 @@ export function CitationChip({
     ? citationCurriculumLabel(citation)
     : cleanCitationText(citation.title) || 'Source';
   const label = [markerLabel, displayLabel].filter(Boolean).join(' ');
-  const inlineText = citationShortInlineLabel(citation, marker);
   const sourceTitle = cleanCitationText(citation.title).toLowerCase();
 
   const isSpreadsheetOrSyllabus = Boolean(
@@ -115,14 +107,6 @@ export function CitationChip({
   const handleClick = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (variant === 'inline' && isCurriculum) {
-      if (isSpreadsheetOrSyllabus && syllabusPath) {
-        window.open(syllabusPath, '_blank', 'noopener,noreferrer');
-      } else {
-        void openClassSource(citation);
-      }
-      return;
-    }
     if (!isCurriculum && url) {
       const cleanUrl = url.split('#:~:text=')[0];
       window.open(cleanUrl, '_blank', 'noopener,noreferrer');
@@ -140,21 +124,6 @@ export function CitationChip({
     : isSpreadsheetOrSyllabus && syllabusPath
     ? `View in Syllabus: ${displayLabel || markerLabel}`
     : `Open cited source: ${displayLabel || markerLabel}`;
-
-  if (variant === 'inline') {
-    const fullDescription = citationFullDescription(citation) || inlineText;
-    return (
-      <button
-        type="button"
-        title={fullDescription}
-        aria-label={inlineText}
-        onClick={handleClick}
-        className="inline cursor-pointer border-0 bg-transparent p-0 align-baseline font-normal not-italic text-inherit hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]/30 focus-visible:ring-offset-1"
-      >
-        {inlineText}
-      </button>
-    );
-  }
 
   return (
     <span className="relative inline-block align-baseline">
