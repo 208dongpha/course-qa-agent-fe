@@ -12,6 +12,7 @@ import {
 import { Skill, skillApi } from "@/lib/skill-api";
 import { contentGapApi } from "@/lib/content-gap-api";
 import { ClassPageHeader } from "@/components/shared/ClassPageHeader";
+import { SkeletonRows } from "@/components/shared/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import {
@@ -676,9 +677,8 @@ export default function QuestionBankPage() {
 
             {/* Skills Grid */}
             {loading ? (
-              <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500">
-                <RefreshCw className="w-8 h-8 animate-spin mx-auto text-indigo-600 mb-2" />
-                <p className="text-sm">Loading course skill folders...</p>
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <SkeletonRows rows={6} columns={3} />
               </div>
             ) : filteredSkills.length === 0 && questionsBySkill.unassigned.length === 0 ? (
               <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500">
