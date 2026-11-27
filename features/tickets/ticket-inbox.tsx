@@ -7,6 +7,7 @@ import { TicketAgentAnswer } from './ticket-agent-answer';
 import { TicketsInboxLayout } from "@/components/shared/TicketsInboxLayout";
 import { AppSelect, type AppSelectOption } from "@/components/ui/app-select";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { studentApi, type StudentClass } from "@/lib/student-api";
 import { cn } from "@/lib/utils";
 import { formatHandoverTime, handoverReasonLabel } from "@/lib/handover-api";
@@ -20,6 +21,7 @@ import {
   listTickets,
   reopenTicket,
   resolveTicket,
+  TICKET_LIST_PAGE_SIZE,
   type Ticket,
   type TicketCounts,
   type TicketInboxItem,
@@ -374,7 +376,18 @@ export function TicketInbox() {
     ? (visible.find((ticket) => ticket.id === selectedId) ??
       (linkedTicket?.id === selectedId ? linkedTicket : undefined))
     : undefined;
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.page_size ?? 20)));
+  const totalPages = Math.max(
+    1,
+    Math.ceil((data?.total ?? 0) / (data?.page_size ?? TICKET_LIST_PAGE_SIZE)),
+  );
+  // A page can outlive its rows — a ticket leaves this filter while the trainer
+  // sits on the last page. Clamp to the last page that still has rows instead
+  // of showing an empty list under a "Page 4 of 3" pager.
+  React.useEffect(() => {
+    if (!data || page <= totalPages) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamp once the server reports a smaller total
+    setPage(totalPages);
+  }, [data, page, totalPages]);
   const classSelectOptions: AppSelectOption[] = React.useMemo(
     () => [
       {
@@ -538,41 +551,29 @@ export function TicketInbox() {
           </button>
         ))
       )}
-      <nav
-        aria-label="Ticket pagination"
-        className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F0F0] p-3"
-      >
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading || !!error || page <= 1}
-          onClick={() => {
-            startRequest({ soft: true });
-            setPage((value) => value - 1);
-          }}
-        >
-          Previous
-        </Button>
-        <span role="status" className="text-xs text-[#5A5A5A]">
-          Page {page} of {totalPages}
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading || !!error || page >= totalPages}
-          onClick={() => {
-            startRequest({ soft: true });
-            setPage((value) => value + 1);
-          }}
-        >
-          Next
-        </Button>
-      </nav>
     </>
   );
 
+  // Only pin a pager when there is something to page through; a single page of
+  // tickets keeps the list full-height instead of reserving a dead footer.
+  const leftFooter =
+    !loading && !error && data && data.total > 0 && totalPages > 1 ? (
+      <Pagination
+        compact
+        page={page}
+        pageCount={totalPages}
+        total={data.total}
+        itemLabel={data.total === 1 ? "ticket" : "tickets"}
+        onChange={(next) => {
+          if (next === page) return;
+          startRequest({ soft: true });
+          setPage(next);
+        }}
+      />
+    ) : undefined;
+
   return (
-    <div className="flex flex-1 flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4 md:min-h-0">
       {(classError || countsError) && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700">
           {classError || countsError}
@@ -651,6 +652,7 @@ export function TicketInbox() {
         onBackToList={backToList}
         backToListLabel="Back to tickets list"
         leftListContent={leftContent}
+        leftFooter={leftFooter}
         rightDetailContent={
           loading && selectedId ? (
             <div className="space-y-4 p-6">
@@ -714,7 +716,7 @@ export function TicketInbox() {
                 </div>
               </header>
 
-              <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
                 {selected.original_question && (
                   <section className="space-y-1.5">
                     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#6F6F6F]">

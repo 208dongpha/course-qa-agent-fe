@@ -19,6 +19,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { ClassPageHeader } from "@/components/shared/ClassPageHeader";
+import { SkeletonRows } from "@/components/shared/page-skeleton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -456,10 +457,7 @@ export default function TeacherClassSkillsPage() {
         {/* Assigned Skills Table matching Admin Sub-Skills Layout */}
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
           {loading ? (
-            <div className="p-12 text-center text-slate-500 flex items-center justify-center gap-2 text-xs">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-              Loading class skills...
-            </div>
+            <SkeletonRows rows={6} columns={4} />
           ) : filteredSkills.length === 0 ? (
             <div className="p-12 text-center">
               <h3 className="text-sm font-semibold text-slate-900 mb-1">

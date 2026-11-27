@@ -7,6 +7,7 @@ import { TicketAgentAnswer } from './ticket-agent-answer';
 import { TicketsInboxLayout } from "@/components/shared/TicketsInboxLayout";
 import { AppSelect, type AppSelectOption } from "@/components/ui/app-select";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { studentApi, type StudentClass } from "@/lib/student-api";
 import { cn } from "@/lib/utils";
 import {
@@ -16,6 +17,7 @@ import {
   markTicketSeen,
   reopenTicket,
   resolveTicket,
+  TICKET_LIST_PAGE_SIZE,
   type Ticket,
   type TicketList,
   type TicketInboxItem,
@@ -220,7 +222,17 @@ export function StudentTickets() {
       void notifications?.refresh();
     }).catch(() => { markedReply.current = null; });
   }, [selected, unreadReply, notifications]);
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.page_size ?? 20)));
+  const totalPages = Math.max(
+    1,
+    Math.ceil((data?.total ?? 0) / (data?.page_size ?? TICKET_LIST_PAGE_SIZE)),
+  );
+  // Same clamp as the trainer inbox: never leave the reader on a page the
+  // server no longer has.
+  React.useEffect(() => {
+    if (!data || page <= totalPages) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamp once the server reports a smaller total
+    setPage(totalPages);
+  }, [data, page, totalPages]);
   const classSelectOptions: AppSelectOption[] = [
     { value: "", label: "All my classes" },
     ...classes
@@ -396,38 +408,26 @@ export function StudentTickets() {
           </button>
         ))
       )}
-      <nav
-        aria-label="Ticket pagination"
-        className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F0F0] p-3"
-      >
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading || !!error || page <= 1}
-          onClick={() => {
-            startRequest({ soft: true });
-            setPage((value) => value - 1);
-          }}
-        >
-          Previous
-        </Button>
-        <span role="status" className="text-xs text-[#5A5A5A]">
-          Page {page} of {totalPages}
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading || !!error || page >= totalPages}
-          onClick={() => {
-            startRequest({ soft: true });
-            setPage((value) => value + 1);
-          }}
-        >
-          Next
-        </Button>
-      </nav>
     </>
   );
+
+  // Only pin a pager when there is something to page through; a single page of
+  // tickets keeps the list full-height instead of reserving a dead footer.
+  const leftFooter =
+    !loading && !error && data && data.total > 0 && totalPages > 1 ? (
+      <Pagination
+        compact
+        page={page}
+        pageCount={totalPages}
+        total={data.total}
+        itemLabel={data.total === 1 ? "ticket" : "tickets"}
+        onChange={(next) => {
+          if (next === page) return;
+          startRequest({ soft: true });
+          setPage(next);
+        }}
+      />
+    ) : undefined;
 
   return (
     <TicketsInboxLayout
@@ -490,6 +490,7 @@ export function StudentTickets() {
       onBackToList={backToList}
       backToListLabel="Back to tickets list"
       leftListContent={leftContent}
+      leftFooter={leftFooter}
       rightDetailContent={
         loading && selectedId ? (
           <div className="space-y-4 p-6">
@@ -522,7 +523,7 @@ export function StudentTickets() {
               </div>
             </header>
 
-            <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
               {selected.original_question && (
                 <section className="space-y-1.5">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[#6F6F6F]">

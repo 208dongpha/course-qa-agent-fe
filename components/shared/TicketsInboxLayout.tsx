@@ -17,6 +17,7 @@ interface TicketsInboxLayoutProps {
   activeFilter: string;
   onFilterChange: (id: string) => void;
   leftListContent: React.ReactNode;
+  leftFooter?: React.ReactNode;
   rightDetailContent: React.ReactNode;
   isDetailOpen?: boolean;
   onBackToList?: () => void;
@@ -42,6 +43,7 @@ export function TicketsInboxLayout({
   activeFilter,
   onFilterChange,
   leftListContent,
+  leftFooter,
   rightDetailContent,
   isDetailOpen,
   onBackToList,
@@ -54,7 +56,7 @@ export function TicketsInboxLayout({
   const columnCount = Math.max(filters.length, 1);
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex flex-1 flex-col md:min-h-0">
       <ClassPageHeader
         title={title}
         subtitle={subtitle}
@@ -62,7 +64,7 @@ export function TicketsInboxLayout({
         actions={headerActions}
       />
 
-      <div className="-mx-6 flex min-h-[520px] flex-1 flex-col overflow-hidden border-x border-b border-[#DADADA] bg-white">
+      <div className="-mx-6 flex min-h-[520px] flex-1 flex-col overflow-hidden border-x border-b border-[#DADADA] bg-white md:min-h-0">
         {isDetailOpen !== undefined ? (
           isDetailOpen ? (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -144,6 +146,11 @@ export function TicketsInboxLayout({
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white">
                 {leftListContent}
               </div>
+              {leftFooter ? (
+                <div className="shrink-0 border-t border-[#F0F0F0] bg-white px-4 py-2.5">
+                  {leftFooter}
+                </div>
+              ) : null}
             </>
           )
         ) : (
@@ -205,10 +212,16 @@ export function TicketsInboxLayout({
               </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-              {/* Left Column */}
-              <div className="flex w-full shrink-0 flex-col border-r border-[#F0F0F0] bg-white md:w-[340px] lg:w-[380px]">
-                <div className="flex-1 overflow-y-auto">{leftListContent}</div>
+            <div className="flex flex-1 flex-col md:min-h-0 md:flex-row">
+              {/* Left Column: from md up the list scrolls and the pager stays pinned;
+                  below md the page flows so the stacked detail pane stays reachable. */}
+              <div className="flex w-full shrink-0 flex-col border-r border-[#F0F0F0] bg-white md:min-h-0 md:overflow-hidden md:w-[340px] lg:w-[380px]">
+                <div className="flex-1 overflow-y-auto overscroll-contain md:min-h-0">{leftListContent}</div>
+                {leftFooter ? (
+                  <div className="shrink-0 border-t border-[#F0F0F0] bg-white px-4 py-2.5">
+                    {leftFooter}
+                  </div>
+                ) : null}
               </div>
 
               {/* Right Column */}
