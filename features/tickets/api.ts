@@ -72,6 +72,15 @@ export type TicketList = {
   page_size: number;
 };
 
+/**
+ * Rows per page for the ticket inbox. The list rail is a fixed-height column,
+ * so a page of 10 fills roughly one and a half screens of that scroller — long
+ * enough to keep paging rare, short enough that nobody scrolls through 20 rows
+ * hunting for a ticket. Shared so the pager's fallback page count agrees with
+ * the request before the first response arrives.
+ */
+export const TICKET_LIST_PAGE_SIZE = 10;
+
 type TicketClassCounts = {
   class_id: string;
   class_code: string;
@@ -96,7 +105,7 @@ export function listTickets(input: {
 }): Promise<TicketList> {
   const query = new URLSearchParams({
     page: String(input.page ?? 1),
-    page_size: String(input.page_size ?? 20),
+    page_size: String(input.page_size ?? TICKET_LIST_PAGE_SIZE),
   });
   if (input.class_id) query.set("class_id", input.class_id);
   if (input.status) query.set("status", input.status);
@@ -112,7 +121,7 @@ export function listMyTickets(input: {
 }): Promise<TicketList> {
   const query = new URLSearchParams({
     page: String(input.page ?? 1),
-    page_size: String(input.page_size ?? 20),
+    page_size: String(input.page_size ?? TICKET_LIST_PAGE_SIZE),
   });
   if (input.class_id) query.set("class_id", input.class_id);
   if (input.status) query.set("status", input.status);
