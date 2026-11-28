@@ -12,6 +12,7 @@ export type Ticket = {
   citations?: ChatMessageCitation[];
   source_message_id?: string | null;
   status: "OPEN" | "ANSWERED" | "RESOLVED" | "EXPIRED";
+  category?: string | null;
   created_at: string;
   escalated_to_id?: string | null;
   escalated_at?: string | null;
@@ -139,6 +140,7 @@ export function createTicket(input: {
   original_question?: string;
   agent_answer?: string;
   details?: string;
+  category?: string;
 }): Promise<Ticket> {
   return apiFetch<Ticket>("/api/tickets", {
     method: "POST",
@@ -146,9 +148,14 @@ export function createTicket(input: {
   });
 }
 
-export function createAnswerTicket(messageId: string, details: string): Promise<Ticket> {
+export function createAnswerTicket(messageId: string, details: string, category?: string): Promise<Ticket> {
+  const payload: Record<string, unknown> = { confirmed: true, details };
+  if (category) {
+    payload.category = category;
+  }
   return apiFetch<Ticket>(`/api/chat/messages/${messageId}/ticket`, {
-    method: "POST", body: JSON.stringify({ confirmed: true, details }),
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

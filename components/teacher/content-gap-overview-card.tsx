@@ -911,7 +911,22 @@ export function ContentGapOverviewCard({
       const clusterMap = new Map<string, TicketClusterGroup>();
 
       ticketItems.forEach((t) => {
-        const classified = classifyStudentInquiry(t.question, currentCourseName);
+        let classified = classifyStudentInquiry(t.question, currentCourseName);
+        if (t.category) {
+          const explicitCat = PREDEFINED_CATEGORIES.find(
+            (c) =>
+              c.key.toLowerCase() === t.category?.toLowerCase() ||
+              c.label.toLowerCase() === t.category?.toLowerCase()
+          );
+          if (explicitCat) {
+            classified = {
+              ...classified,
+              category: explicitCat.label,
+              categoryKey: explicitCat.key,
+              clusterKey: `${classified.clusterKey}_${explicitCat.key}`,
+            };
+          }
+        }
         const existing = clusterMap.get(classified.clusterKey);
         if (existing) {
           existing.tickets.push(t);
