@@ -6,11 +6,24 @@ Split from the `course-qa-agent` monorepo (UI foundation AI-121).
 - Backend repo: `course-qa-agent-be`
 - Jira: AI project on `ai03.atlassian.net` — this repo maps to [AI-121](https://ai03.atlassian.net/browse/AI-121)
 
+### Reading the `AI-xxx` keys
+
+Every feature in this repo is tracked as a ticket in the **AI** project on
+`ai03.atlassian.net`. The keys below appear throughout this README:
+
+| Key | What it covers |
+|---|---|
+| AI-25 | Login flow — writes `qa.auth.token` / `qa.auth.role` |
+| AI-27 | RBAC — the backend re-checks permission on every request |
+| AI-121 | UI foundation — `AppShell`, design tokens, `/styleguide` |
+| AI-205 | Student skill profile — attainment list, achievement card, class matrix |
+
 ## Stack
 
 - [Next.js](https://nextjs.org) 16 (App Router) + React 19, TypeScript
 - Tailwind CSS v4 + shadcn/ui primitives in `components/ui/`
-- Lint: `next lint` (ESLint flat config `eslint.config.mjs`)
+- Lint: `npm run lint` (ESLint flat config `eslint.config.mjs`)
+- Tests: `npm test` (Vitest)
 
 ## Structure
 
@@ -120,17 +133,19 @@ in the Vercel project environment before the deploy that needs it.
 
 Every page is assembled from the shared library — never re-implement Button, Input
 or Table, and never hardcode colors. Live examples: `/styleguide` (inside the app,
-login required). Spec: [`docs/design/ai-121-ui-foundation.md`](docs/design/ai-121-ui-foundation.md)
-— lands with the Design branch (`features/Design_UIFoundation`, MR !1).
+login required). Spec: [`docs/design/ai-121-ui-foundation.md`](docs/design/ai-121-ui-foundation.md).
 
 ### Adding a new page
 
 1. Create `app/(shell)/<route>/page.tsx` — inside `(shell)` if it needs navbar/sidebar,
    outside (next to `login/`) if it must be public.
-2. Import primitives from `@/components/ui` and assemble:
+2. Import primitives from their own module under `@/components/ui/` and assemble.
+   There is no barrel export, so each component comes from its own file:
 
    ```tsx
-   import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui";
+   import { Button } from "@/components/ui/button";
+   import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+   import { Input } from "@/components/ui/input";
 
    export default function MyPage() {
      return (
@@ -176,19 +191,3 @@ routes it may not see (e.g. student opening `/dashboard`) back to its role home 
 same rules as the sidebar menu. Both are UX only: the backend re-checks every
 request (AI-27). To preview the shell before the login API exists, sign in via the
 demo buttons on `/login` or set these keys in DevTools.
-
-## AI-205 student skill profile (FE)
-
-- Student Account shows a compact list of attained skill names and levels only.
-  Selecting a skill reveals its class, quiz, attained time, and evidence
-  score/max/percentage. Evidence belongs to the stored attempt that earned the
-  highest level; missing evidence displays `Unavailable`, and the overview does
-  not duplicate class skills.
-- After a passing quiz result, the achievement card lists the skills/levels from
-  that attempt. Fixed copy is English (`Congratulations!`, `Close`, `View`);
-  `View` navigates to `/account`, and the one-shot marker prevents reopening on
-  refresh/history.
-- Teachers see the read-only class attainment matrix on the existing class
-  Skills page. It uses the existing status model and never exposes evidence.
-- Uses the existing skill profile/class skill/matrix APIs. This UI change does
-  not add quiz creation/generation/import, Question Bank, or skill/rubric CRUD.
