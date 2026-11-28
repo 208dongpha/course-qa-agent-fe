@@ -45,8 +45,13 @@ Open http://localhost:3000. Health of the backend: `http://localhost:8000/health
 
 ```bash
 npm run lint   # eslint
+npm test       # vitest run
 npm run build  # production build
 ```
+
+Test accounts (seeded by the backend): `admin@academic.edu.vn` / `Admin@123`,
+`teacher@academic.edu.vn` / `Teacher@123`, `student@academic.edu.vn` /
+`Student@123`. The demo buttons on `/login` sign in without typing them.
 
 ## Configuration
 
