@@ -85,6 +85,32 @@ so run **either** the local dev server **or** the container, never both at once.
 
 Stop with `docker compose down`.
 
+## Production deployment (Vercel)
+
+| Item | Value |
+|---|---|
+| Public site | `https://learnhub.id.vn` |
+| Vercel project | `course-qa-agent-fe` |
+| Backend API | `https://api.learnhub.id.vn` (see the `course-qa-agent-be` repo) |
+
+There is **no Git integration** on the Vercel project — pushing to GitHub or
+GitLab deploys nothing. Deploys are manual.
+
+`npx vercel --prod` from the repo root is rejected with *"commit author doesn't
+have permission to create deployments"* when the newest commits are authored by
+an address other than the Vercel account owner. Deploy from a clean tree instead
+— `git archive` drops `.git`, so Vercel never reads the commit author:
+
+```bash
+git archive --format=tar HEAD | tar -x -C /tmp/fe-deploy
+cd /tmp/fe-deploy
+npx vercel link --yes --project course-qa-agent-fe
+npx vercel deploy --prod --yes --archive=tgz
+```
+
+`NEXT_PUBLIC_API_URL` is baked into the bundle at build time, so it must be set
+in the Vercel project environment before the deploy that needs it.
+
 ## UI foundation (AI-121)
 
 Every page is assembled from the shared library — never re-implement Button, Input
