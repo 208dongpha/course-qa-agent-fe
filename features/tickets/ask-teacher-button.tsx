@@ -26,6 +26,15 @@ import { TicketAttachmentComposer, type PendingTicketAttachment } from './ticket
 import { TicketAttachmentList } from './ticket-attachment-list';
 import { formatTicketDate } from './ticket-status-badge';
 
+export const TICKET_CATEGORY_OPTIONS = [
+  { value: "theory", label: "Theory & Concepts" },
+  { value: "exercises", label: "Code & Practice" },
+  { value: "debugging", label: "Errors & Debugging" },
+  { value: "materials", label: "Lecture Notes & Materials" },
+  { value: "enrichment", label: "Extended Knowledge" },
+  { value: "others", label: "Others" },
+];
+
 export function AskTeacherButton({
   classId,
   question,
@@ -40,6 +49,7 @@ export function AskTeacherButton({
   const [open, setOpen] = React.useState(false);
   const [classes, setClasses] = React.useState<StudentClass[]>([]);
   const [selectedClassId, setSelectedClassId] = React.useState(feedbackContext ? classId : '');
+  const [selectedCategory, setSelectedCategory] = React.useState('');
   const [studentQuestion, setStudentQuestion] = React.useState('');
   const [agentAnswer, setAgentAnswer] = React.useState('');
   const [ticket, setTicket] = React.useState<Ticket | null>(null);
@@ -50,7 +60,25 @@ export function AskTeacherButton({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const submitLock = React.useRef(false);
+  const questionTextareaRef = React.useRef<HTMLTextAreaElement>(null);
+  const followUpTextareaRef = React.useRef<HTMLTextAreaElement>(null);
   const feedbackMode = Boolean(feedbackContext);
+
+  const autoResizeTextarea = React.useCallback((el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 88)}px`;
+  }, []);
+
+  React.useEffect(() => {
+    if (open) {
+      const frame = requestAnimationFrame(() => {
+        autoResizeTextarea(questionTextareaRef.current);
+        autoResizeTextarea(followUpTextareaRef.current);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [open, studentQuestion, followUp, autoResizeTextarea]);
 
   React.useEffect(() => {
     if (!open || ticket) return;
@@ -102,12 +130,17 @@ export function AskTeacherButton({
     setSubmitting(true);
     setError(null);
     try {
-      const created = feedbackContext ? await createAnswerTicket(feedbackContext.messageId, studentQuestion.trim()) : await createTicket({
-        class_id: selectedClassId,
-        question: studentQuestion.trim(),
-        original_question: question,
-        agent_answer: agentAnswer,
-      });
+      const created = feedbackContext
+        ? (selectedCategory
+            ? await createAnswerTicket(feedbackContext.messageId, studentQuestion.trim(), selectedCategory)
+            : await createAnswerTicket(feedbackContext.messageId, studentQuestion.trim()))
+        : await createTicket({
+            class_id: selectedClassId,
+            question: studentQuestion.trim(),
+            original_question: question,
+            agent_answer: agentAnswer,
+            ...(selectedCategory ? { category: selectedCategory } : {}),
+          });
       setTicket(created);
       feedbackContext?.onCreated?.(created.id);
       setReplies([]);
@@ -205,14 +238,14 @@ export function AskTeacherButton({
         {activeTicketId ? 'Open ticket' : 'Ask my teacher'}
       </Button>}
       <Dialog open={open} onOpenChange={(value) => { if (!submitting) setOpen(value); }}>
-        <DialogContent className="grid max-h-[85dvh] grid-cols-1 overflow-x-hidden overflow-y-auto sm:max-w-lg">
+        <DialogContent className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden sm:max-w-3xl">
           {ticket ? (
             <>
               <DialogHeader>
                 <DialogTitle>Ticket created</DialogTitle>
                 <DialogDescription>
                   Ticket ID: <span className="font-mono">{ticket.id}</span>
-                  <span className="block">Status: {ticket.status} · Class: {classes.find((item) => item.id === ticket.class_id)?.code ?? ticket.class_id}</span>
+                  <span className="block">Status: {ticket.status} · Class: {classes.find((item) => item.id === ticket.class_id)?.code ?? ticket.class_id}{ticket.category ? ` · Category: ${TICKET_CATEGORY_OPTIONS.find((c) => c.value === ticket.category)?.label ?? ticket.category}` : ''}</span>
                 </DialogDescription>
               </DialogHeader>
               <div className="max-h-56 min-w-0 max-w-full space-y-3 overflow-x-hidden overflow-y-auto rounded-md border border-[#E5E5E5] p-3 text-sm">
@@ -266,11 +299,15 @@ export function AskTeacherButton({
                   Add details or a follow-up
                   <textarea
                     id={`ticket-follow-up-${ticket.id}`}
+                    ref={followUpTextareaRef}
                     value={followUp}
-                    onChange={(event) => setFollowUp(event.target.value)}
+                    onChange={(event) => {
+                      setFollowUp(event.target.value);
+                      autoResizeTextarea(event.target);
+                    }}
                     maxLength={10000}
-                    rows={3}
-                    className="w-full rounded-md border border-[#DADADA] bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="w-full resize-none overflow-hidden rounded-md border border-[#DADADA] bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    style={{ minHeight: '88px' }}
                   />
                 </label>
                 <TicketAttachmentComposer
@@ -306,36 +343,51 @@ export function AskTeacherButton({
               {error && <p role="alert">{error}</p>}
               <Button onClick={() => { setOpen(false); }}>Close</Button></>
           ) : (
-            <form onSubmit={submitTicket} className="flex max-h-[calc(85dvh-2rem)] min-h-0 min-w-0 flex-col gap-4 overflow-x-hidden">
-              <div data-testid="ticket-form-scroll" className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto pr-1">
+            <form onSubmit={submitTicket} className="flex max-h-[calc(90dvh-2rem)] min-h-0 min-w-0 flex-col gap-4 overflow-hidden">
+              <div data-testid="ticket-form-scroll" className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto pr-2">
                 <DialogHeader>
                   <DialogTitle>Ask my teacher</DialogTitle>
                   <DialogDescription>
                     This creates a ticket for your teacher. You can add more details after it is created.
                   </DialogDescription>
                 </DialogHeader>
-                <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-class">
-                  Class
-                  <AppSelect
-                    id="ticket-class"
-                    value={selectedClassId}
-                    onValueChange={setSelectedClassId}
-                    options={classes.map((item) => ({
-                      value: item.id,
-                      label: `${item.code} · ${item.name}`,
-                    }))}
-                    placeholder={
-                      loadingClasses
-                        ? 'Loading classes…'
-                        : classes.length === 0
-                          ? 'No active classes'
-                          : 'Select a class'
-                    }
-                    disabled={Boolean(feedbackContext) || loadingClasses || classes.length === 0}
-                    aria-label="Class"
-                    triggerClassName="w-full"
-                  />
-                </label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-class">
+                    Class
+                    <AppSelect
+                      id="ticket-class"
+                      value={selectedClassId}
+                      onValueChange={setSelectedClassId}
+                      options={classes.map((item) => ({
+                        value: item.id,
+                        label: `${item.code} · ${item.name}`,
+                      }))}
+                      placeholder={
+                        loadingClasses
+                          ? 'Loading classes…'
+                          : classes.length === 0
+                            ? 'No active classes'
+                            : 'Select a class'
+                      }
+                      disabled={Boolean(feedbackContext) || loadingClasses || classes.length === 0}
+                      aria-label="Class"
+                      triggerClassName="w-full"
+                    />
+                  </label>
+                  <label className="block space-y-1.5 text-sm font-medium" htmlFor="ticket-category">
+                    Category
+                    <AppSelect
+                      id="ticket-category"
+                      value={selectedCategory}
+                      onValueChange={setSelectedCategory}
+                      options={TICKET_CATEGORY_OPTIONS}
+                      placeholder="Select a category"
+                      disabled={submitting}
+                      aria-label="Category"
+                      triggerClassName="w-full"
+                    />
+                  </label>
+                </div>
                 {feedbackContext && <p className="text-sm">Class: {classes.find((item) => item.id === classId)?.name ?? classId}</p>}
                 <div className="space-y-1.5 text-sm">
                   <p className="font-medium">Original question</p>
@@ -372,14 +424,18 @@ export function AskTeacherButton({
                   {feedbackContext ? 'Additional details (optional)' : 'Your question'}
                   <textarea
                     id="ticket-question"
+                    ref={questionTextareaRef}
                     value={studentQuestion}
-                    onChange={(event) => setStudentQuestion(event.target.value)}
+                    onChange={(event) => {
+                      setStudentQuestion(event.target.value);
+                      autoResizeTextarea(event.target);
+                    }}
                     placeholder="What would you like your teacher to explain?"
                     required={!feedbackContext}
                     disabled={submitting}
                     maxLength={10000}
-                    rows={3}
-                    className="w-full rounded-md border border-[#DADADA] bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="w-full resize-none overflow-hidden rounded-md border border-[#DADADA] bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    style={{ minHeight: '88px' }}
                   />
                 </label>
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
