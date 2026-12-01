@@ -91,6 +91,41 @@ export type ContentGapTopicReport = {
   reason_groups: ContentGapReasonGroup[];
 };
 
+export type ContentGapUnitMetric = {
+  unit_number: number | null;
+  unit_label: string;
+  unit_title: string;
+  material_answers: number;
+  web_fallbacks: number;
+  total_queries: number;
+};
+
+export type SynthesizedGapIssue = {
+  id: string;
+  source: "ticket" | "web_search";
+  issue_title: string;
+  sample_question?: string | null;
+  unit_number?: number | null;
+  unit_label: string;
+  unit_title?: string | null;
+  category_key:
+    | "materials"
+    | "exercises"
+    | "theory"
+    | "debugging"
+    | "telemetry"
+    | "enrichment"
+    | "others";
+  category_label: string;
+  priority: "High" | "Medium" | "Low" | "Info";
+  priority_reason: string;
+  proposed_resolution: string;
+  ticket_count: number;
+  web_query_count: number;
+  student_count: number;
+  ticket_ids: string[];
+};
+
 export type ContentGapDashboardResponse = {
   class_id: string;
   total_web_fallbacks: number;
@@ -99,6 +134,9 @@ export type ContentGapDashboardResponse = {
   critical_topics_count: number;
   total_students_enrolled: number;
   topics: ContentGapTopicReport[];
+  unit_metrics?: ContentGapUnitMetric[];
+  issues?: SynthesizedGapIssue[];
+  has_real_data?: boolean;
   last_updated_at: string;
 };
 
