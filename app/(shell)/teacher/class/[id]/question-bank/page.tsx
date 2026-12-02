@@ -478,14 +478,31 @@ export default function QuestionBankPage() {
     try {
       const gapData = await contentGapApi.getContentGaps(classId);
       const patterns: { pattern: string; inquiry_count: number; sample_question?: string }[] = [];
-      for (const t of gapData.topics || []) {
-        for (const p of t.student_weakness?.question_patterns || []) {
-          if (p.pattern && !patterns.some((item) => item.pattern === p.pattern)) {
+
+      // Prefer consolidated, threshold-filtered topics from gapData.issues (skipping off-scope enrichment)
+      const actionableIssues = (gapData.issues || []).filter(
+        (issue) => issue.category_key !== "enrichment",
+      );
+      if (actionableIssues.length > 0) {
+        for (const issue of actionableIssues) {
+          if (issue.issue_title && !patterns.some((item) => item.pattern === issue.issue_title)) {
             patterns.push({
-              pattern: p.pattern,
-              inquiry_count: p.inquiry_count,
-              sample_question: p.sample_question || undefined,
+              pattern: issue.issue_title,
+              inquiry_count: Math.max(1, (issue.ticket_count || 0) + (issue.web_query_count || 0)),
+              sample_question: issue.sample_question || issue.sample_questions?.[0] || undefined,
             });
+          }
+        }
+      } else if (gapData.has_real_data) {
+        for (const t of gapData.topics || []) {
+          for (const p of t.student_weakness?.question_patterns || []) {
+            if (p.pattern && !patterns.some((item) => item.pattern === p.pattern)) {
+              patterns.push({
+                pattern: p.pattern,
+                inquiry_count: p.inquiry_count,
+                sample_question: p.sample_question || undefined,
+              });
+            }
           }
         }
       }

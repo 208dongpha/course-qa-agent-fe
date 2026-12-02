@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -17,12 +18,21 @@ import {
   contentGapApi,
   type ContentGapDashboardResponse,
   type ContentGapUnitMetric,
+  type GapTicketRef,
   type SynthesizedGapIssue,
 } from "@/lib/content-gap-api";
 import { listTickets, type TicketInboxItem } from "@/features/tickets/api";
 import { AppSelect, type AppSelectOption } from "@/components/ui/app-select";
 
 // --- TYPES ---
+
+export type ContentGapDays = 7 | 30 | 90;
+
+const GAP_WINDOWS: { days: ContentGapDays; label: string }[] = [
+  { days: 7, label: "7d" },
+  { days: 30, label: "30d" },
+  { days: 90, label: "90d" },
+];
 
 export type PriorityLevel = "High" | "Medium" | "Low" | "Info";
 export type IssueStatus = "Needs Review" | "Missing Material" | "Covered" | "Resolved" | "Optional" | "Enrichment";
@@ -32,6 +42,7 @@ export interface ContentIssueRecord {
   id: string;
   issue: string;
   sampleQuestion?: string;
+  sampleQuestions?: string[];
   unit: string;
   unitTitle?: string;
   category: string;
@@ -44,6 +55,7 @@ export interface ContentIssueRecord {
   resolvedTickets: number;
   totalTickets: number;
   suggestedAction: string;
+  resolutionSteps?: string[];
   status: IssueStatus;
   timeframe: "30d" | "7d" | "90d" | "semester";
   course: string;
@@ -51,16 +63,10 @@ export interface ContentIssueRecord {
   ticketCount?: number;
   studentCount?: number;
   ticketIds?: string[];
+  ticketItems?: GapTicketRef[];
   isWebSearchGap?: boolean;
   webQueryCount?: number;
 }
-
-const MATERIAL_OPTIONS: AppSelectOption[] = [
-  { value: "all", label: "All Materials (All Sets)" },
-  { value: "lecture", label: "Lecture Notes & Slides" },
-  { value: "lab", label: "Lab & Practice Guides" },
-  { value: "policies", label: "Course Policies & Logistics" },
-];
 
 function materialSetForCategory(categoryKey: IssueCategoryType): "lecture" | "lab" | "policies" {
   if (categoryKey === "exercises" || categoryKey === "debugging") return "lab";
@@ -130,6 +136,11 @@ function mapSynthesizedIssue(
     id: item.id,
     issue: item.issue_title,
     sampleQuestion: item.sample_question ?? undefined,
+    sampleQuestions: item.sample_questions?.length
+      ? item.sample_questions
+      : item.sample_question
+        ? [item.sample_question]
+        : [],
     unit: item.unit_label || "General",
     unitTitle: item.unit_title ?? undefined,
     category: item.category_label || catMeta.label,
@@ -142,6 +153,10 @@ function mapSynthesizedIssue(
     resolvedTickets: 0,
     totalTickets: ticketCount,
     suggestedAction: item.proposed_resolution,
+    resolutionSteps:
+      item.resolution_steps && item.resolution_steps.length > 0
+        ? item.resolution_steps
+        : [item.proposed_resolution],
     status: "Needs Review",
     timeframe: "30d",
     course: courseName,
@@ -149,6 +164,7 @@ function mapSynthesizedIssue(
     ticketCount: isWeb ? undefined : ticketCount,
     studentCount: Math.max(1, item.student_count || 1),
     ticketIds: item.ticket_ids,
+    ticketItems: item.ticket_items ?? [],
     isWebSearchGap: isWeb,
     webQueryCount: webCount > 0 ? webCount : undefined,
   };
@@ -178,6 +194,7 @@ function buildFallbackTicketRecords(
         id: t.id,
         issue: cleanTitle,
         sampleQuestion: t.question,
+        sampleQuestions: [t.question],
         unit: unitLabel,
         category: cat.label,
         categoryKey: cat.key,
@@ -196,6 +213,14 @@ function buildFallbackTicketRecords(
         ticketCount: 1,
         studentCount: 1,
         ticketIds: [t.id],
+        ticketItems: [
+          {
+            id: t.id,
+            question: t.question,
+            student_name: t.student_name || "Student",
+            status: t.status,
+          },
+        ],
       };
     });
 }
@@ -203,13 +228,31 @@ function buildFallbackTicketRecords(
 interface ContentGapOverviewCardProps {
   classId?: string;
   courseName?: string;
+  days?: ContentGapDays;
+  onDaysChange?: (days: ContentGapDays) => void;
+  hideTimeRange?: boolean;
 }
 
 export function ContentGapOverviewCard({
   classId,
   courseName,
+  days: controlledDays,
+  onDaysChange,
+  hideTimeRange = false,
 }: ContentGapOverviewCardProps) {
   const currentCourseName = courseName || "Course Curriculum & Learning Materials";
+  const [internalDays, setInternalDays] = React.useState<ContentGapDays>(30);
+  const activeDays = controlledDays ?? internalDays;
+  const setActiveDays = React.useCallback(
+    (next: ContentGapDays) => {
+      if (onDaysChange) {
+        onDaysChange(next);
+      } else {
+        setInternalDays(next);
+      }
+    },
+    [onDaysChange],
+  );
 
   // --- LIVE BACKEND DATA STATE ---
   const [issuesData, setIssuesData] = React.useState<ContentIssueRecord[]>([]);
@@ -217,9 +260,19 @@ export function ContentGapOverviewCard({
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = React.useState<boolean>(false);
   const [, setLoadError] = React.useState<string | null>(null);
+  const [expandedRowIds, setExpandedRowIds] = React.useState<Set<string>>(() => new Set());
 
-  // --- A. GLOBAL HEADER FILTERS ---
-  const [selectedMaterialSet, setSelectedMaterialSet] = React.useState<"all" | "lecture" | "lab" | "policies">("all");
+  const toggleRowExpanded = React.useCallback((rowId: string) => {
+    setExpandedRowIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowId)) {
+        next.delete(rowId);
+      } else {
+        next.add(rowId);
+      }
+      return next;
+    });
+  }, []);
 
   // --- INTERACTION STATE (Chart click filters table) ---
   const [chartSelectedUnit, setChartSelectedUnit] = React.useState<string | null>(null);
@@ -250,8 +303,8 @@ export function ContentGapOverviewCard({
         let sessionRes: ContentGapDashboardResponse | null = null;
         try {
           sessionRes = forceRefresh
-            ? await contentGapApi.refreshContentGaps(classId)
-            : await contentGapApi.getContentGaps(classId);
+            ? await contentGapApi.refreshContentGaps(classId, activeDays)
+            : await contentGapApi.getContentGaps(classId, activeDays);
         } catch (sErr) {
           console.warn("[ContentGap] Failed to fetch content gap dashboard:", sErr);
         }
@@ -284,7 +337,7 @@ export function ContentGapOverviewCard({
         setIsRefreshing(false);
       }
     },
-    [classId, currentCourseName],
+    [classId, currentCourseName, activeDays],
   );
 
   React.useEffect(() => {
@@ -316,13 +369,8 @@ export function ContentGapOverviewCard({
     chartSelectedCategory,
   ]);
 
-  // --- BASE DATASET (filtered by Global Header Filters only) ---
-  const baseData = React.useMemo(() => {
-    return issuesData.filter((item) => {
-      if (selectedMaterialSet !== "all" && item.materialSet !== selectedMaterialSet) return false;
-      return true;
-    });
-  }, [issuesData, selectedMaterialSet]);
+  // --- BASE DATASET ---
+  const baseData = issuesData;
 
   // --- DYNAMIC UNIT OPTIONS FOR TABLE FILTER ---
   const unitOptions: AppSelectOption[] = React.useMemo(() => {
@@ -506,8 +554,8 @@ export function ContentGapOverviewCard({
     return [...filteredData].sort((a, b) => {
       const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
       if (pDiff !== 0) return pDiff;
-      const aCount = a.webQueryCount ?? a.ticketCount ?? 1;
-      const bCount = b.webQueryCount ?? b.ticketCount ?? 1;
+      const aCount = (a.ticketCount ?? 0) + (a.webQueryCount ?? 0) || 1;
+      const bCount = (b.ticketCount ?? 0) + (b.webQueryCount ?? 0) || 1;
       if (bCount !== aCount) return bCount - aCount;
       return a.unit.localeCompare(b.unit);
     });
@@ -574,24 +622,36 @@ export function ContentGapOverviewCard({
 
           {/* Global Filter Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[#9CA3AF] text-[11.5px] font-medium">Material Set:</span>
-              <AppSelect
-                size="sm"
-                value={selectedMaterialSet}
-                onValueChange={(v) => setSelectedMaterialSet(v as "all" | "lecture" | "lab" | "policies")}
-                options={MATERIAL_OPTIONS}
-                aria-label="Material set"
-                triggerClassName="w-[220px]"
-              />
-            </div>
+            {!hideTimeRange && (
+              <div
+                role="group"
+                aria-label="Content gap time range"
+                className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white"
+              >
+                {GAP_WINDOWS.map((option) => (
+                  <button
+                    key={option.days}
+                    type="button"
+                    aria-pressed={activeDays === option.days}
+                    onClick={() => setActiveDays(option.days)}
+                    className={`px-2.5 py-1.5 text-[12px] transition-colors ${
+                      activeDays === option.days
+                        ? "bg-[#111111] font-semibold text-white"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <button
               type="button"
               disabled={isRefreshing}
               onClick={() => void fetchLiveGaps(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors disabled:opacity-50"
-              title="Re-analyze latest student chats and active tickets"
+              title={`Re-analyze student chats (last ${activeDays} days) and active tickets`}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
               <span>{isRefreshing ? "Analyzing..." : "Refresh"}</span>
@@ -1040,7 +1100,7 @@ export function ContentGapOverviewCard({
                       </p>
                       <p className="text-xs text-slate-500">
                         {issuesData.length === 0
-                          ? "There are no outstanding gap tickets or web search gaps awaiting resolution."
+                          ? "There are no open tickets or recurring web-search topics above class threshold awaiting action."
                           : "Try adjusting your search query or reset the filters"}
                       </p>
                     </div>
@@ -1054,133 +1114,251 @@ export function ContentGapOverviewCard({
                     row.unitTitle && row.unitTitle !== row.unit
                       ? `${row.unit}: ${row.unitTitle}`
                       : row.unit;
+                  const isExpanded = expandedRowIds.has(row.id);
+                  const ticketItems = row.ticketItems ?? [];
+                  const hasDrilldown = ticketItems.length > 0 || Boolean(row.priorityReason);
+                  const hasMultipleTickets = ticketItems.length > 1 || (row.ticketCount ?? 0) > 1;
 
                   return (
-                    <tr key={row.id} className="transition-colors hover:bg-[#F8FAFC]">
-                      {/* 1. Distilled English Gap Issue Title */}
-                      <td className="py-3 px-4 align-top">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={
-                              row.isWebSearchGap
-                                ? classId
-                                  ? `/teacher/class/${classId}/syllabus`
-                                  : "/teacher/tickets"
-                                : `/teacher/tickets?ticket_id=${row.id}`
-                            }
-                            className="font-semibold text-[#0F172A] hover:text-blue-600 transition-colors leading-snug text-[13px] inline-flex items-center gap-1 group/title"
-                            title={
-                              row.sampleQuestion
-                                ? `Original inquiry: "${row.sampleQuestion}"`
-                                : row.isWebSearchGap
-                                  ? "Open class syllabus to update materials"
-                                  : "Open ticket thread in teacher inbox"
-                            }
-                          >
-                            <span>{row.issue}</span>
-                            <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover/title:text-blue-600 transition-colors shrink-0" />
-                          </Link>
+                    <React.Fragment key={row.id}>
+                      <tr className="transition-colors hover:bg-[#F8FAFC]">
+                        {/* 1. Distilled English Gap Issue Title + Drill-down Toggle */}
+                        <td className="py-3 px-4 align-top">
+                          <div className="flex items-start gap-2">
+                            {hasDrilldown && (
+                              <button
+                                type="button"
+                                onClick={() => toggleRowExpanded(row.id)}
+                                aria-expanded={isExpanded}
+                                aria-label={isExpanded ? "Collapse topic details" : "Expand topic details"}
+                                title={isExpanded ? "Hide student questions & tickets" : "Show student questions & tickets"}
+                                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors"
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <Link
+                                href={
+                                  row.isWebSearchGap
+                                    ? classId
+                                      ? `/teacher/class/${classId}/syllabus`
+                                      : "/teacher/tickets"
+                                    : `/teacher/tickets?ticket_id=${row.id}`
+                                }
+                                className="font-semibold text-[#0F172A] hover:text-blue-600 transition-colors leading-snug text-[13px] inline-flex items-center gap-1 group/title"
+                                title={
+                                  row.sampleQuestion
+                                    ? `Original inquiry: "${row.sampleQuestion}"`
+                                    : row.isWebSearchGap
+                                      ? "Open class syllabus to update materials"
+                                      : "Open ticket thread in teacher inbox"
+                                }
+                              >
+                                <span>{row.issue}</span>
+                                <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover/title:text-blue-600 transition-colors shrink-0" />
+                              </Link>
 
-                          {row.isWebSearchGap ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                              {(row.webQueryCount ?? 1) > 1
-                                ? `${row.webQueryCount} web searches`
-                                : "1 web search"}
-                            </span>
-                          ) : (
-                            <>
-                              {(row.ticketCount ?? 1) > 1 ? (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                                  {row.ticketCount} tickets
+                              {row.isWebSearchGap ? (
+                                <span
+                                  className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
+                                  title={row.priorityReason}
+                                >
+                                  {(row.webQueryCount ?? 1) > 1
+                                    ? `${row.webQueryCount} web searches`
+                                    : "1 web search"}
+                                  {` · ${row.studentCount ?? 1} ${(row.studentCount ?? 1) === 1 ? "student" : "students"}`}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                                  1 ticket
-                                </span>
+                                <>
+                                  {(row.ticketCount ?? 1) > 1 ? (
+                                    <span
+                                      className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0"
+                                      title={row.priorityReason}
+                                    >
+                                      {row.ticketCount} tickets
+                                      {(row.studentCount ?? 1) > 1 && !(row.webQueryCount ?? 0)
+                                        ? ` · ${row.studentCount} students`
+                                        : ""}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                      1 ticket
+                                    </span>
+                                  )}
+                                  {(row.webQueryCount ?? 0) > 0 && (
+                                    <span
+                                      className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
+                                      title={row.priorityReason || "Related in-scope student web searches consolidated into this topic"}
+                                    >
+                                      +{row.webQueryCount} web{" "}
+                                      {row.webQueryCount === 1 ? "search" : "searches"}
+                                      {(row.studentCount ?? 1) > 1 ? ` · ${row.studentCount} students` : ""}
+                                    </span>
+                                  )}
+                                </>
                               )}
-                              {(row.webQueryCount ?? 0) > 0 && (
-                                <span
-                                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
-                                  title="Related in-scope student web searches merged into this active ticket cluster"
-                                >
-                                  +{row.webQueryCount} web{" "}
-                                  {row.webQueryCount === 1 ? "search" : "searches"}
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </td>
+                            </div>
+                          </div>
+                        </td>
 
-                      {/* 2. Real Syllabus Unit */}
-                      <td className="py-3 px-4 align-top">
-                        <div className="flex flex-col items-start gap-0.5" title={unitTooltip}>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                            {row.unit}
-                          </span>
-                          {row.unitTitle && row.unitTitle !== row.unit && row.unit !== "General" && (
-                            <span className="text-[11px] text-slate-500 leading-tight line-clamp-1">
-                              {row.unitTitle}
+                        {/* 2. Real Syllabus Unit */}
+                        <td className="py-3 px-4 align-top">
+                          <div className="flex flex-col items-start gap-0.5" title={unitTooltip}>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                              {row.unit}
                             </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* 3. Category */}
-                      <td className="py-3 px-4 align-top">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: catColor }}
-                          />
-                          <span className="text-slate-700 font-medium text-[12.5px]">
-                            {row.category}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* 4. Priority */}
-                      <td className="py-3 px-4 align-top">
-                        <span
-                          title={row.priorityReason}
-                          className={`text-[12.5px] ${priorityTextColor}`}
-                        >
-                          {row.priority}
-                        </span>
-                      </td>
-
-                      {/* 5. Tailored Proposed Resolution */}
-                      <td className="py-3 px-4 align-top">
-                        <div className="flex items-start justify-between gap-3">
-                          <span className="text-[12.5px] leading-relaxed font-normal text-slate-700">
-                            {row.suggestedAction}
-                          </span>
-                          {row.isWebSearchGap ? (
-                            <Link
-                              href={classId ? `/teacher/class/${classId}/syllabus` : "/teacher/tickets"}
-                              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 hover:text-indigo-900 rounded-md border border-indigo-200 transition-colors shadow-2xs"
-                              title="Open syllabus to update course materials"
-                            >
-                              <span>Update Material</span>
-                              <ArrowUpRight className="h-3 w-3" />
-                            </Link>
-                          ) : (
-                            <Link
-                              href={`/teacher/tickets?ticket_id=${row.id}`}
-                              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-800 rounded-md border border-blue-200 transition-colors shadow-2xs"
-                              title="Open ticket thread in teacher inbox"
-                            >
-                              <span>
-                                {(row.ticketCount ?? 1) > 1
-                                  ? `View ${row.ticketCount} Tickets`
-                                  : "View Ticket"}
+                            {row.unitTitle && row.unitTitle !== row.unit && row.unit !== "General" && (
+                              <span className="text-[11px] text-slate-500 leading-tight line-clamp-1">
+                                {row.unitTitle}
                               </span>
-                              <ArrowUpRight className="h-3 w-3" />
-                            </Link>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* 3. Category */}
+                        <td className="py-3 px-4 align-top">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: catColor }}
+                            />
+                            <span className="text-slate-700 font-medium text-[12.5px]">
+                              {row.category}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* 4. Priority */}
+                        <td className="py-3 px-4 align-top">
+                          <span
+                            title={row.priorityReason}
+                            className={`text-[12.5px] ${priorityTextColor}`}
+                          >
+                            {row.priority}
+                          </span>
+                        </td>
+
+                        {/* 5. Tailored Proposed Resolution (1 line or structured multi-angle bullets) */}
+                        <td className="py-3 px-4 align-top">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              {row.resolutionSteps && row.resolutionSteps.length > 1 ? (
+                                <ul className="space-y-1 text-[12px] leading-snug text-slate-700">
+                                  {row.resolutionSteps.map((step, sIdx) => {
+                                    const colonIdx = step.indexOf(":");
+                                    const hasTag = colonIdx > 0 && colonIdx <= 26;
+                                    const tag = hasTag ? step.slice(0, colonIdx) : null;
+                                    const body = hasTag ? step.slice(colonIdx + 1).trim() : step;
+                                    return (
+                                      <li key={`${row.id}-step-${sIdx}`} className="flex items-start gap-1.5">
+                                        <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" />
+                                        <span>
+                                          {tag && (
+                                            <span className="font-semibold text-slate-900">{tag}: </span>
+                                          )}
+                                          {body}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              ) : (
+                                <span className="text-[12.5px] leading-relaxed font-normal text-slate-700">
+                                  {row.resolutionSteps?.[0] || row.suggestedAction}
+                                </span>
+                              )}
+                            </div>
+                            {row.isWebSearchGap ? (
+                              <Link
+                                href={classId ? `/teacher/class/${classId}/syllabus` : "/teacher/tickets"}
+                                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 hover:text-indigo-900 rounded-md border border-indigo-200 transition-colors shadow-2xs"
+                                title="Open syllabus to update course materials"
+                              >
+                                <span>Update Material</span>
+                                <ArrowUpRight className="h-3 w-3" />
+                              </Link>
+                            ) : hasMultipleTickets ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleRowExpanded(row.id)}
+                                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-800 rounded-md border border-blue-200 transition-colors shadow-2xs"
+                                title="Expand to view all tickets consolidated in this topic"
+                              >
+                                <span>
+                                  {isExpanded
+                                    ? "Hide Tickets"
+                                    : `View ${row.ticketCount ?? ticketItems.length} Tickets`}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronDown className="h-3 w-3" />
+                                ) : (
+                                  <ChevronRight className="h-3 w-3" />
+                                )}
+                              </button>
+                            ) : (
+                              <Link
+                                href={`/teacher/tickets?ticket_id=${row.id}`}
+                                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-800 rounded-md border border-blue-200 transition-colors shadow-2xs"
+                                title="Open ticket thread in teacher inbox"
+                              >
+                                <span>View Ticket</span>
+                                <ArrowUpRight className="h-3 w-3" />
+                              </Link>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isExpanded && hasDrilldown && (
+                        <tr className="bg-slate-50/80">
+                          <td colSpan={5} className="px-6 py-4 border-t border-slate-100">
+                            <div className="space-y-3 pl-5">
+                              {row.priorityReason && (
+                                <p className="text-[11.5px] text-slate-600 bg-white border border-slate-200/80 rounded-md px-3 py-1.5">
+                                  <span className="font-semibold text-slate-800">Trigger &amp; Rationale: </span>
+                                  {row.priorityReason}
+                                </p>
+                              )}
+
+                              {ticketItems.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    Active Tickets in this Topic ({ticketItems.length})
+                                  </p>
+                                  <ul className="space-y-1.5">
+                                    {ticketItems.map((tk) => (
+                                      <li
+                                        key={tk.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px]"
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <span className="font-medium text-slate-800">{tk.question}</span>
+                                          <span className="ml-2 text-[11px] text-slate-500">
+                                            — {tk.student_name} ({tk.status})
+                                          </span>
+                                        </div>
+                                        <Link
+                                          href={`/teacher/tickets?ticket_id=${tk.id}`}
+                                          className="shrink-0 inline-flex items-center gap-1 text-[11.5px] font-semibold text-blue-600 hover:text-blue-800"
+                                        >
+                                          <span>Open Ticket</span>
+                                          <ArrowUpRight className="h-3 w-3" />
+                                        </Link>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })
               )}

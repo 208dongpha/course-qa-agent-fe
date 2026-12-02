@@ -100,11 +100,19 @@ export type ContentGapUnitMetric = {
   total_queries: number;
 };
 
+export type GapTicketRef = {
+  id: string;
+  question: string;
+  student_name: string;
+  status: string;
+};
+
 export type SynthesizedGapIssue = {
   id: string;
   source: "ticket" | "web_search";
   issue_title: string;
   sample_question?: string | null;
+  sample_questions?: string[];
   unit_number?: number | null;
   unit_label: string;
   unit_title?: string | null;
@@ -120,14 +128,17 @@ export type SynthesizedGapIssue = {
   priority: "High" | "Medium" | "Low" | "Info";
   priority_reason: string;
   proposed_resolution: string;
+  resolution_steps?: string[];
   ticket_count: number;
   web_query_count: number;
   student_count: number;
   ticket_ids: string[];
+  ticket_items?: GapTicketRef[];
 };
 
 export type ContentGapDashboardResponse = {
   class_id: string;
+  window_days?: number;
   total_web_fallbacks: number;
   total_material_answers: number;
   overall_coverage_rate: number;
@@ -207,15 +218,15 @@ export const contentGapApi = {
     );
   },
 
-  getContentGaps(classId: string): Promise<ContentGapDashboardResponse> {
+  getContentGaps(classId: string, days = 30): Promise<ContentGapDashboardResponse> {
     return request<ContentGapDashboardResponse>(
-      `/api/classes/${encodeURIComponent(classId)}/content-gaps`,
+      `/api/classes/${encodeURIComponent(classId)}/content-gaps?days=${encodeURIComponent(String(days))}`,
     );
   },
 
-  refreshContentGaps(classId: string): Promise<ContentGapDashboardResponse> {
+  refreshContentGaps(classId: string, days = 30): Promise<ContentGapDashboardResponse> {
     return request<ContentGapDashboardResponse>(
-      `/api/classes/${encodeURIComponent(classId)}/content-gaps/refresh`,
+      `/api/classes/${encodeURIComponent(classId)}/content-gaps/refresh?days=${encodeURIComponent(String(days))}`,
       {
         method: "POST",
       },

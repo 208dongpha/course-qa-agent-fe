@@ -15,6 +15,7 @@ import { buildActionItems } from "@/features/teacher-home/action-items";
 import { AppSelect, type AppSelectOption } from "@/components/ui/app-select";
 import { ContentGapOverviewCard } from "@/components/teacher/content-gap-overview-card";
 import { ClassAnalyticsCard } from "@/components/teacher/analytics/ClassAnalyticsCard";
+import type { AnalyticsDays } from "@/lib/analytics-api";
 
 /**
  * Teacher home is the "what needs me" surface, not a second copy of
@@ -89,6 +90,7 @@ export default function TeacherHomePage() {
   const [pendingModalOpen, setPendingModalOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [activeClassId, setActiveClassId] = React.useState<string>("");
+  const [windowDays, setWindowDays] = React.useState<AnalyticsDays>(30);
 
   // Seed the class list from the session cache so the header and the class count
   // paint with real numbers on the first frame after a reload (no placeholder swap).
@@ -200,18 +202,52 @@ export default function TeacherHomePage() {
           {activeClass && (
             <section className="space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="text-[17px] font-heading font-bold text-[#111111]">Analytics</h2>
-                <AppSelect
-                  value={activeClass.id}
-                  onValueChange={setActiveClassId}
-                  options={classOptions}
-                  placeholder="Select a class"
-                  aria-label="Select class for analytics and content gap"
-                  triggerClassName="sm:w-[280px]"
-                />
+                <div>
+                  <h2 className="text-[17px] font-heading font-bold text-[#111111]">Analytics</h2>
+                  <p className="text-[12px] text-[#5A5A5A]">
+                    Class and time range apply to both Analytics and Content gap below.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <AppSelect
+                    value={activeClass.id}
+                    onValueChange={setActiveClassId}
+                    options={classOptions}
+                    placeholder="Select a class"
+                    aria-label="Select class for analytics and content gap"
+                    triggerClassName="sm:w-[280px]"
+                  />
+                  <div
+                    role="group"
+                    aria-label="Time range for analytics and content gap"
+                    className="inline-flex overflow-hidden rounded-md border border-[#DADADA] bg-white"
+                  >
+                    {([7, 30, 90] as AnalyticsDays[]).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        aria-pressed={windowDays === d}
+                        onClick={() => setWindowDays(d)}
+                        className={`px-3 py-1.5 text-[12px] transition-colors ${
+                          windowDays === d
+                            ? "bg-[#111111] font-semibold text-white"
+                            : "text-[#5A5A5A] hover:bg-[#F5F5F5]"
+                        }`}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <Reveal>
-                <ClassAnalyticsCard key={activeClass.id} classId={activeClass.id} />
+                <ClassAnalyticsCard
+                  key={activeClass.id}
+                  classId={activeClass.id}
+                  days={windowDays}
+                  onDaysChange={setWindowDays}
+                  hideTimeRange
+                />
               </Reveal>
             </section>
           )}
@@ -224,6 +260,9 @@ export default function TeacherHomePage() {
                   key={activeClass.id}
                   classId={activeClass.id}
                   courseName={activeClass.name}
+                  days={windowDays}
+                  onDaysChange={setWindowDays}
+                  hideTimeRange
                 />
               </Reveal>
             </section>

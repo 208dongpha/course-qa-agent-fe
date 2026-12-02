@@ -43,6 +43,9 @@ function StatRow({ label, value }: { label: string; value: string }) {
 
 interface ClassAnalyticsCardProps {
   classId: string;
+  days?: AnalyticsDays;
+  onDaysChange?: (days: AnalyticsDays) => void;
+  hideTimeRange?: boolean;
 }
 
 /**
@@ -52,8 +55,24 @@ interface ClassAnalyticsCardProps {
  * card and the content-gap card below it. The class is a prop rather than a
  * route param so the card can be dropped anywhere without owning a URL.
  */
-export function ClassAnalyticsCard({ classId }: ClassAnalyticsCardProps) {
-  const [days, setDays] = React.useState<AnalyticsDays>(30);
+export function ClassAnalyticsCard({
+  classId,
+  days: controlledDays,
+  onDaysChange,
+  hideTimeRange = false,
+}: ClassAnalyticsCardProps) {
+  const [internalDays, setInternalDays] = React.useState<AnalyticsDays>(30);
+  const days = controlledDays ?? internalDays;
+  const setDays = React.useCallback(
+    (next: AnalyticsDays) => {
+      if (onDaysChange) {
+        onDaysChange(next);
+      } else {
+        setInternalDays(next);
+      }
+    },
+    [onDaysChange],
+  );
   // Bumped by the Retry button so the effect re-runs even when `days` is unchanged.
   const [attempt, setAttempt] = React.useState(0);
   const [result, setResult] = React.useState<LoadResult | null>(null);
@@ -96,33 +115,35 @@ export function ClassAnalyticsCard({ classId }: ClassAnalyticsCardProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[12px] text-[#5A5A5A]">
-          Aggregated from this class&apos; Q&amp;A activity.
-        </p>
+      {!hideTimeRange && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[12px] text-[#5A5A5A]">
+            Aggregated from this class&apos; Q&amp;A activity.
+          </p>
 
-        <div
-          role="group"
-          aria-label="Time range"
-          className="inline-flex overflow-hidden rounded-md border border-[#DADADA] bg-white"
-        >
-          {WINDOWS.map((option) => (
-            <button
-              key={option.days}
-              type="button"
-              aria-pressed={days === option.days}
-              onClick={() => setDays(option.days)}
-              className={`px-3 py-1.5 text-[12px] transition-colors ${
-                days === option.days
-                  ? "bg-[#111111] font-semibold text-white"
-                  : "text-[#5A5A5A] hover:bg-[#F5F5F5]"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
+          <div
+            role="group"
+            aria-label="Time range"
+            className="inline-flex overflow-hidden rounded-md border border-[#DADADA] bg-white"
+          >
+            {WINDOWS.map((option) => (
+              <button
+                key={option.days}
+                type="button"
+                aria-pressed={days === option.days}
+                onClick={() => setDays(option.days)}
+                className={`px-3 py-1.5 text-[12px] transition-colors ${
+                  days === option.days
+                    ? "bg-[#111111] font-semibold text-white"
+                    : "text-[#5A5A5A] hover:bg-[#F5F5F5]"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {loading ? (
         <SkeletonCard />
@@ -167,12 +188,8 @@ export function ClassAnalyticsCard({ classId }: ClassAnalyticsCardProps) {
                 <StatRow label="Questions" value={String(data.totals.questions)} />
                 <StatRow label="Answers" value={String(data.totals.answers)} />
                 <StatRow
-                  label="Students"
+                  label="Active students"
                   value={`${data.totals.distinct_students}/${data.totals.enrolled_students}`}
-                />
-                <StatRow
-                  label="Web fallback"
-                  value={String(data.totals.web_fallback_answers)}
                 />
               </div>
 
