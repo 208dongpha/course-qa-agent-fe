@@ -58,7 +58,15 @@ export interface ContentIssueRecord {
 const MATERIAL_OPTIONS: AppSelectOption[] = [
   { value: "all", label: "All Materials (All Sets)" },
   { value: "lecture", label: "Lecture Notes & Slides" },
+  { value: "lab", label: "Lab & Practice Guides" },
+  { value: "policies", label: "Course Policies & Logistics" },
 ];
+
+function materialSetForCategory(categoryKey: IssueCategoryType): "lecture" | "lab" | "policies" {
+  if (categoryKey === "exercises" || categoryKey === "debugging") return "lab";
+  if (categoryKey === "others") return "policies";
+  return "lecture";
+}
 
 const PRIORITY_OPTIONS: AppSelectOption[] = [
   { value: "all", label: "All Priorities" },
@@ -114,7 +122,9 @@ function mapSynthesizedIssue(
   const isWeb = item.source === "web_search";
   const catMeta = categoryMetaFor(item.category_key || item.category_label);
   const ticketCount = isWeb ? 0 : Math.max(1, item.ticket_count || item.ticket_ids?.length || 1);
-  const webCount = isWeb ? Math.max(1, item.web_query_count || 1) : 0;
+  const webCount = isWeb ? Math.max(1, item.web_query_count || 1) : Math.max(0, item.web_query_count || 0);
+
+  const resolvedCategoryKey = item.category_key || catMeta.key;
 
   return {
     id: item.id,
@@ -123,10 +133,10 @@ function mapSynthesizedIssue(
     unit: item.unit_label || "General",
     unitTitle: item.unit_title ?? undefined,
     category: item.category_label || catMeta.label,
-    categoryKey: item.category_key || catMeta.key,
+    categoryKey: resolvedCategoryKey,
     priority: item.priority,
     priorityReason: item.priority_reason,
-    totalQuestions: isWeb ? webCount : ticketCount,
+    totalQuestions: isWeb ? webCount : ticketCount + webCount,
     webQuestions: webCount,
     openTickets: ticketCount,
     resolvedTickets: 0,
@@ -135,12 +145,12 @@ function mapSynthesizedIssue(
     status: "Needs Review",
     timeframe: "30d",
     course: courseName,
-    materialSet: "lecture",
+    materialSet: materialSetForCategory(resolvedCategoryKey),
     ticketCount: isWeb ? undefined : ticketCount,
     studentCount: Math.max(1, item.student_count || 1),
     ticketIds: item.ticket_ids,
     isWebSearchGap: isWeb,
-    webQueryCount: isWeb ? webCount : undefined,
+    webQueryCount: webCount > 0 ? webCount : undefined,
   };
 }
 
@@ -182,7 +192,7 @@ function buildFallbackTicketRecords(
         status: "Needs Review",
         timeframe: "30d",
         course: courseName,
-        materialSet: "lecture",
+        materialSet: materialSetForCategory(cat.key),
         ticketCount: 1,
         studentCount: 1,
         ticketIds: [t.id],
@@ -1077,14 +1087,27 @@ export function ContentGapOverviewCard({
                                 ? `${row.webQueryCount} web searches`
                                 : "1 web search"}
                             </span>
-                          ) : (row.ticketCount ?? 1) > 1 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                              {row.ticketCount} tickets
-                            </span>
                           ) : (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                              1 ticket
-                            </span>
+                            <>
+                              {(row.ticketCount ?? 1) > 1 ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                                  {row.ticketCount} tickets
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                  1 ticket
+                                </span>
+                              )}
+                              {(row.webQueryCount ?? 0) > 0 && (
+                                <span
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
+                                  title="Related in-scope student web searches merged into this active ticket cluster"
+                                >
+                                  +{row.webQueryCount} web{" "}
+                                  {row.webQueryCount === 1 ? "search" : "searches"}
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                       </td>
