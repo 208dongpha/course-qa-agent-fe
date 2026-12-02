@@ -7,12 +7,18 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  RefreshCw,
   RotateCcw,
   Search,
   Ticket as TicketIcon,
   X,
 } from "lucide-react";
-import { contentGapApi, type ContentGapDashboardResponse } from "@/lib/content-gap-api";
+import {
+  contentGapApi,
+  type ContentGapDashboardResponse,
+  type ContentGapUnitMetric,
+  type SynthesizedGapIssue,
+} from "@/lib/content-gap-api";
 import { listTickets, type TicketInboxItem } from "@/features/tickets/api";
 import { AppSelect, type AppSelectOption } from "@/components/ui/app-select";
 
@@ -27,6 +33,7 @@ export interface ContentIssueRecord {
   issue: string;
   sampleQuestion?: string;
   unit: string;
+  unitTitle?: string;
   category: string;
   categoryKey: IssueCategoryType;
   priority: PriorityLevel;
@@ -51,16 +58,15 @@ export interface ContentIssueRecord {
 const MATERIAL_OPTIONS: AppSelectOption[] = [
   { value: "all", label: "All Materials (All Sets)" },
   { value: "lecture", label: "Lecture Notes & Slides" },
+  { value: "lab", label: "Lab & Practice Guides" },
+  { value: "policies", label: "Course Policies & Logistics" },
 ];
 
-const UNIT_OPTIONS: AppSelectOption[] = [
-  { value: "all", label: "All Units" },
-  { value: "Unit 1", label: "Unit 1" },
-  { value: "Unit 2", label: "Unit 2" },
-  { value: "Unit 3", label: "Unit 3" },
-  { value: "Unit 4", label: "Unit 4" },
-  { value: "Unit 5", label: "Unit 5" },
-];
+function materialSetForCategory(categoryKey: IssueCategoryType): "lecture" | "lab" | "policies" {
+  if (categoryKey === "exercises" || categoryKey === "debugging") return "lab";
+  if (categoryKey === "others") return "policies";
+  return "lecture";
+}
 
 const PRIORITY_OPTIONS: AppSelectOption[] = [
   { value: "all", label: "All Priorities" },
@@ -84,701 +90,114 @@ export const PREDEFINED_CATEGORIES: {
   { key: "others", label: "Others", chartColor: "#64748B" },
 ];
 
-function isTrivialOrOffTopicChat(text: string): boolean {
-  const lower = text.toLowerCase().trim();
-  const offTopicPatterns = [
-    "python",
-    "java",
-    "react",
-    "lua",
-    "vulkan",
-    "hack game",
-    "cơ chế của esp",
-    "nó khác gì lua",
-    "xxin chao",
-    "xin chao",
-    "what is a computer",
-    "what is java",
-    "what is python",
-    "what for dinner",
-    "hi",
-    "hello",
-  ];
-  return offTopicPatterns.some((p) => lower.includes(p));
+// Only filter pure greetings or single-word test pings (whole-string anchored so
+// valid course questions containing "python" or substrings like "hi" are kept).
+const TRIVIAL_INQUIRY_RE =
+  /^\s*(?:hi|hello|hey|yo|alo|xin\s*ch[aà]o|xxin\s*chao|ch[aà]o(?:\s+(?:b[aạ]n|th[aầ]y|c[oô]))?|test(?:ing)?|ping|ok(?:ay)?|thanks?|thank\s+you|c[aả]m\s*[oơ]n|bye|goodbye)[!?.~\s]*$/i;
+
+export function isTrivialOrOffTopicChat(text: string): boolean {
+  const cleaned = (text || "").trim();
+  if (cleaned.length < 4) return true;
+  return TRIVIAL_INQUIRY_RE.test(cleaned);
 }
 
-// Transform student queries and cluster patterns into specific, granular, actionable issues in English
-interface ClassifiedInquiry {
-  clusterKey: string;
-  issueTitle: string;
-  sampleQuestion: string;
-  unit: string;
-  category: string;
-  categoryKey: IssueCategoryType;
-  priority: PriorityLevel;
-  conciseAction: string;
-  isEnrichment: boolean;
+function categoryMetaFor(rawCategory?: string | null): { key: IssueCategoryType; label: string } {
+  if (rawCategory) {
+    const normalized = rawCategory.trim().toLowerCase();
+    const matched = PREDEFINED_CATEGORIES.find(
+      (c) =>
+        c.key.toLowerCase() === normalized ||
+        c.label.toLowerCase() === normalized ||
+        (normalized === "lecture notes & materials" && c.key === "materials"),
+    );
+    if (matched) return { key: matched.key, label: matched.label };
+  }
+  return { key: "others", label: "Others" };
 }
 
-function classifyStudentInquiry(
-  rawQuery: string,
-  topicName?: string,
-  scopeType?: string | null,
-): ClassifiedInquiry {
-  const q = rawQuery.trim();
-  const lower = q.toLowerCase();
+function mapSynthesizedIssue(
+  item: SynthesizedGapIssue,
+  courseName: string,
+): ContentIssueRecord {
+  const isWeb = item.source === "web_search";
+  const catMeta = categoryMetaFor(item.category_key || item.category_label);
+  const ticketCount = isWeb ? 0 : Math.max(1, item.ticket_count || item.ticket_ids?.length || 1);
+  const webCount = isWeb ? Math.max(1, item.web_query_count || 1) : Math.max(0, item.web_query_count || 0);
 
-  // 1. Pointer Basics & Dereferencing (& and *)
-  if (
-    lower.includes("toán tử & và *") ||
-    lower.includes("toán tử &") ||
-    (lower.includes("con trỏ") && lower.includes("là gì")) ||
-    (lower.includes("pointer") && lower.includes("hoạt động thế nào")) ||
-    lower.includes("con trỏ (pointer) hoạt động thế nào")
-  ) {
-    return {
-      clusterKey: "cpp_pointer_basics",
-      issueTitle: "Pointer variables & address dereferencing using & and * operators",
-      sampleQuestion: q || "How do pointer declarations and & and * dereference operators work in C++?",
-      unit: "Unit 2",
-      category: "Lecture Notes",
-      categoryKey: "materials",
-      priority: "High",
-      conciseAction: "Add pointer memory layout & syntax diagram to Slide 12",
-      isEnrichment: false,
-    };
-  }
-
-  // 2. Pointer vs Reference
-  if (
-    (lower.includes("con trỏ") || lower.includes("pointer")) &&
-    (lower.includes("tham chiếu") || lower.includes("reference")) &&
-    !lower.includes("unique_ptr")
-  ) {
-    return {
-      clusterKey: "cpp_pointer_vs_ref",
-      issueTitle: "Pointer variables vs Reference aliases semantics & re-assignment rules",
-      sampleQuestion: q || "What are the functional differences between pointers and references in C++?",
-      unit: "Unit 2",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add pointer vs reference comparison matrix in lecture notes",
-      isEnrichment: false,
-    };
-  }
-
-  // 3. Dynamic Heap Allocation: new/delete vs malloc/free
-  if (
-    lower.includes("new và delete") ||
-    lower.includes("new/delete") ||
-    lower.includes("malloc/free") ||
-    lower.includes("mảng số nguyên bằng toán tử new") ||
-    lower.includes("cấp phát động")
-  ) {
-    return {
-      clusterKey: "cpp_new_delete_malloc",
-      issueTitle: "Dynamic heap allocation lifecycle using new/delete vs C malloc/free",
-      sampleQuestion: q || "How to allocate dynamic memory using new/delete and how does it differ from malloc/free?",
-      unit: "Unit 3",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "High",
-      conciseAction: "Add dynamic array new[] and delete[] code sample in Lab 2",
-      isEnrichment: false,
-    };
-  }
-
-  // 4. Memory Leak Prevention & RAII
-  if (
-    lower.includes("rò rỉ bộ nhớ") ||
-    lower.includes("memory leak") ||
-    lower.includes("tránh lỗi rò rỉ")
-  ) {
-    return {
-      clusterKey: "cpp_memory_leak_raii",
-      issueTitle: "Memory leak prevention & RAII resource cleanup principles",
-      sampleQuestion: q || "How can we prevent memory leaks when managing dynamic pointers in C++?",
-      unit: "Unit 3",
-      category: "Errors & Debugging",
-      categoryKey: "debugging",
-      priority: "High",
-      conciseAction: "Add memory leak debugging checklist in lab guide",
-      isEnrichment: false,
-    };
-  }
-
-  // 5. std::vector vs std::list
-  if (
-    (lower.includes("vector") && lower.includes("list")) ||
-    lower.includes("std::vector")
-  ) {
-    return {
-      clusterKey: "cpp_vector_vs_list",
-      issueTitle: "std::vector vs std::list memory locality & random access trade-offs",
-      sampleQuestion: q || "What are the memory layout and O(1) random access trade-offs between std::vector and std::list?",
-      unit: "Unit 3",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add vector vs list cache locality comparison slide",
-      isEnrichment: false,
-    };
-  }
-
-  // 6. For-loop vs While-loop Control Flow
-  if (
-    lower.includes("vòng lặp for và while") ||
-    lower.includes("vòng lặp while") ||
-    (lower.includes("vòng lặp") && lower.includes("số chẵn"))
-  ) {
-    return {
-      clusterKey: "cpp_for_vs_while",
-      issueTitle: "For-loop vs while-loop execution flow & termination conditions",
-      sampleQuestion: q || "How do for and while loops differ in loop control flow and when should each be used?",
-      unit: "Unit 1",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "Low",
-      conciseAction: "Add for vs while flowchart in lecture slides",
-      isEnrichment: false,
-    };
-  }
-
-  // 7. Recursive Fibonacci & Memoization
-  if (lower.includes("fibonacci")) {
-    return {
-      clusterKey: "cpp_fibonacci_memo",
-      issueTitle: "Recursive Fibonacci recursion call tree limit & Memoization optimization",
-      sampleQuestion: q || "What performance bottlenecks occur in recursive Fibonacci and how does memoization fix them?",
-      unit: "Unit 2",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "Medium",
-      conciseAction: "Add recursion call tree & memoization code sample in Lab 3",
-      isEnrichment: false,
-    };
-  }
-
-  // 8. Recursive Functions & Base Case
-  if (
-    lower.includes("giai thừa") ||
-    (lower.includes("hàm đệ quy") && lower.includes("ví dụ")) ||
-    lower.includes("bài tập về đệ quy")
-  ) {
-    return {
-      clusterKey: "cpp_recursion_basics",
-      issueTitle: "Recursive function execution & base case termination conditions",
-      sampleQuestion: q || "How to implement recursive functions with robust base cases to avoid infinite recursion?",
-      unit: "Unit 2",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "Medium",
-      conciseAction: "Add recursive factorial code walkthrough in lab guide",
-      isEnrichment: false,
-    };
-  }
-
-  // 9. C vs C++ Language Comparison
-  if (
-    lower.includes("so sánh c++ và c") ||
-    (lower.includes("c++ và c") && !lower.includes("python"))
-  ) {
-    return {
-      clusterKey: "cpp_vs_c_differences",
-      issueTitle: "C vs C++ language feature differences & compiler toolchain setup",
-      sampleQuestion: q || "What are the fundamental differences between C procedural code and C++ OOP features?",
-      unit: "Unit 1",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add C vs C++ feature matrix in lecture notes",
-      isEnrichment: false,
-    };
-  }
-
-  // 10. C++ Execution Speed vs Python / Go (Out-of-scope enrichment)
-  if (
-    lower.includes("c++ nhanh hơn python") ||
-    lower.includes("tại sao hiệu năng của c++") ||
-    lower.includes("why is c++ faster") ||
-    lower.includes("what common pitfalls") ||
-    lower.includes("hiệu năng giữa c++ và python")
-  ) {
-    return {
-      clusterKey: "cpp_performance_advantages",
-      issueTitle: "C++ compiled execution speed vs Python & interpreted VM runtimes",
-      sampleQuestion: q || "Why does compiled C++ achieve higher execution performance compared to Python and Go?",
-      unit: "Unit 1",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Provide optional benchmark reading link for curious students",
-      isEnrichment: true,
-    };
-  }
-
-  // 11. C++ vs Python Syntax & OOP Comparison (Out-of-scope enrichment)
-  if (
-    lower.includes("so sánh c++ với python") ||
-    lower.includes("compare c++ and python") ||
-    lower.includes("so sánh giữa c++ và python")
-  ) {
-    return {
-      clusterKey: "cpp_vs_python_syntax",
-      issueTitle: "C++ static typing & verbosity vs Python rapid scripting syntax",
-      sampleQuestion: q || "How do C++ static typing and verbose syntax compare to Python's dynamic rapid scripting?",
-      unit: "Unit 1",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Optional reference: general interest inquiry, no core syllabus change",
-      isEnrichment: true,
-    };
-  }
-
-  // 12. RAII & Manual Memory vs Python Garbage Collection (Out-of-scope enrichment)
-  if (
-    lower.includes("garbage collection") ||
-    lower.includes("raii/manual") ||
-    lower.includes("quản lý bộ nhớ giữa c++") ||
-    lower.includes("memory management work in c++ compared")
-  ) {
-    return {
-      clusterKey: "cpp_memory_mgmt_vs_gc",
-      issueTitle: "Deterministic RAII stack unwinding vs dynamic Garbage Collection",
-      sampleQuestion: q || "How does deterministic RAII and manual destruction in C++ compare to runtime Garbage Collection?",
-      unit: "Unit 3",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Optional reading: general interest comparison, no syllabus changes",
-      isEnrichment: true,
-    };
-  }
-
-  // 13. Modern Smart Pointers vs Manual new/delete
-  if (
-    lower.includes("con trỏ thông minh") ||
-    lower.includes("smart pointer")
-  ) {
-    return {
-      clusterKey: "cpp_smart_pointers_intro",
-      issueTitle: "std::unique_ptr / std::shared_ptr adoption over legacy new/delete",
-      sampleQuestion: q || "When should modern C++ smart pointers be preferred over manual new/delete pairs?",
-      unit: "Unit 4",
-      category: "Lecture Notes",
-      categoryKey: "materials",
-      priority: "High",
-      conciseAction: "Add smart pointer transition guide in Unit 4 materials",
-      isEnrichment: false,
-    };
-  }
-
-  // 14. QuickSort Pivot Selection & Time Complexity
-  if (
-    lower.includes("quicksort") &&
-    (lower.includes("phần tử chốt") || lower.includes("pivot") || lower.includes("độ phức tạp"))
-  ) {
-    return {
-      clusterKey: "algo_quicksort_pivot",
-      issueTitle: "QuickSort pivot selection strategies & average vs worst-case complexity",
-      sampleQuestion: q || "How does pivot selection impact average vs worst-case time complexity in QuickSort?",
-      unit: "Unit 5",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add pivot selection analysis & complexity proof in lecture",
-      isEnrichment: false,
-    };
-  }
-
-  // 15. QuickSort vs MergeSort CPU Cache Locality
-  if (
-    (lower.includes("quicksort") && lower.includes("mergesort")) ||
-    lower.includes("cache locality")
-  ) {
-    return {
-      clusterKey: "algo_quicksort_cache",
-      issueTitle: "CPU cache locality & in-place partitioning in QuickSort vs MergeSort",
-      sampleQuestion: q || "Why does QuickSort perform better in practice than MergeSort despite having worst-case O(N^2)?",
-      unit: "Unit 5",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add hardware cache line notes for QuickSort vs MergeSort",
-      isEnrichment: false,
-    };
-  }
-
-  // 16. CMake Multi-file Toolchain
-  if (
-    lower.includes("cmakelists") ||
-    lower.includes("cmake")
-  ) {
-    return {
-      clusterKey: "tool_cmakelists",
-      issueTitle: "CMakeLists.txt multi-file target executable & include directory configuration",
-      sampleQuestion: q || "How to write a basic CMakeLists.txt to compile and link a multi-file C++ project?",
-      unit: "Unit 1",
-      category: "Others",
-      categoryKey: "others",
-      priority: "Medium",
-      conciseAction: "Provide basic multi-file CMakeLists.txt template in repo",
-      isEnrichment: false,
-    };
-  }
-
-  // 17. std::cout Stream Chaining & Formatting
-  if (
-    lower.includes("std::cout") ||
-    lower.includes("lệnh in")
-  ) {
-    return {
-      clusterKey: "cpp_cout_formatting",
-      issueTitle: "std::cout stream chaining & console formatting output rules",
-      sampleQuestion: q || "How does operator<< chaining work for formatted console output with std::cout?",
-      unit: "Unit 1",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "Low",
-      conciseAction: "Add std::cout formatting examples in introductory lab",
-      isEnrichment: false,
-    };
-  }
-
-  // 18. C++ Multiple Inheritance vs Java
-  if (
-    lower.includes("đa kế thừa") ||
-    (lower.includes("khác gì với java") && lower.includes("đối tượng"))
-  ) {
-    return {
-      clusterKey: "cpp_vs_java_oop",
-      issueTitle: "Multiple class inheritance in C++ vs Java single inheritance & interfaces",
-      sampleQuestion: q || "How does multiple inheritance in C++ differ from Java interfaces and solve ambiguity?",
-      unit: "Unit 4",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add diamond problem & virtual inheritance slide in Unit 4",
-      isEnrichment: false,
-    };
-  }
-
-  // 19. Course Syllabus & Milestones
-  if (
-    lower.includes("syllabus") ||
-    lower.includes("đề cương") ||
-    lower.includes("bao nhiêu unit") ||
-    lower.includes("lộ trình khóa học")
-  ) {
-    return {
-      clusterKey: "syllabus_roadmap",
-      issueTitle: "Course curriculum roadmap & Unit assessment milestones",
-      sampleQuestion: q || "What topics and major assessment milestones are covered in the course syllabus?",
-      unit: "Unit 1",
-      category: "Lecture Notes",
-      categoryKey: "materials",
-      priority: "Info",
-      conciseAction: "Publish course syllabus roadmap in class announcements",
-      isEnrichment: false,
-    };
-  }
-
-  // 20. C++23 Modern Features
-  if (
-    lower.includes("c++23") ||
-    lower.includes("chuẩn c++")
-  ) {
-    return {
-      clusterKey: "cpp23_modern",
-      issueTitle: "C++23 standard library additions & language evolutions",
-      sampleQuestion: q || "What are the prominent features and syntax additions introduced in C++23?",
-      unit: "Unit 5",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Provide optional C++23 reference links for interested students",
-      isEnrichment: true,
-    };
-  }
-
-  // 21. Game Hacking & Memory Mechanics (Enrichment)
-  if (
-    lower.includes("hack game") ||
-    lower.includes("esp") ||
-    lower.includes("nó khác gì lua")
-  ) {
-    return {
-      clusterKey: "enrichment_game_memory",
-      issueTitle: "Process memory inspection & low-level memory addressing mechanics",
-      sampleQuestion: q || "How does process virtual memory addressing work in low-level systems programming?",
-      unit: "Unit 5",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Direct students to ethical systems programming references",
-      isEnrichment: true,
-    };
-  }
-
-  // 22. IDE Recommendations
-  if (
-    lower.includes("ide hỗ trợ") ||
-    lower.includes("dev c++") ||
-    lower.includes("eclipse")
-  ) {
-    return {
-      clusterKey: "tool_ide_setup",
-      issueTitle: "C++ development IDE setup & compiler toolchain recommendations",
-      sampleQuestion: q || "Which IDE and toolchains (VS Code, CLion, GCC) are recommended for beginners?",
-      unit: "Unit 1",
-      category: "Others",
-      categoryKey: "others",
-      priority: "Info",
-      conciseAction: "Add recommended IDE installation guide in course FAQ",
-      isEnrichment: false,
-    };
-  }
-
-  // 23. Namespace Scope
-  if (lower.includes("namespace")) {
-    return {
-      clusterKey: "cpp_namespace_scope",
-      issueTitle: "Namespace scope encapsulation & identifier conflict resolution",
-      sampleQuestion: q || "What is a namespace in C++ and how to prevent naming collisions?",
-      unit: "Unit 1",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Low",
-      conciseAction: "Add namespace scope resolution examples to Slide 8",
-      isEnrichment: false,
-    };
-  }
-
-  // 24. Function Basics
-  if (
-    lower.includes("viết hàm") ||
-    (lower.includes("hàm") && lower.includes("số chẵn"))
-  ) {
-    return {
-      clusterKey: "cpp_function_basics",
-      issueTitle: "Modular helper function declaration & integer arithmetic parameter passing",
-      sampleQuestion: q || "How to define a helper function checking even integers using modulo operator?",
-      unit: "Unit 1",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "Low",
-      conciseAction: "Add function declaration exercise in Lab 1",
-      isEnrichment: false,
-    };
-  }
-
-  // 25. Java JVM Bytecode
-  if (lower.includes("what is java") || lower === "what is java") {
-    return {
-      clusterKey: "java_jvm_bytecode",
-      issueTitle: "Java JVM bytecode execution vs C++ native machine compilation",
-      sampleQuestion: q || "What is Java and how does its virtual machine compare to C++ compiled binaries?",
-      unit: "Unit 5",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Provide optional JVM vs Native runtime reading link",
-      isEnrichment: true,
-    };
-  }
-
-  // 26. Computer & Program Basics
-  if (lower.includes("what is a computer")) {
-    return {
-      clusterKey: "computer_program_basics",
-      issueTitle: "Computer architecture fundamentals & CPU instruction execution cycle",
-      sampleQuestion: q || "What is a computer and how does a compiled program execute on CPU hardware?",
-      unit: "Unit 1",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Low",
-      conciseAction: "Add foundational computing architecture slide in lecture",
-      isEnrichment: false,
-    };
-  }
-
-  // 27. Python Interpreted Model (Out-of-scope technology)
-  if (
-    lower.includes("what is python") ||
-    lower.includes("thông dịch hay biên dịch")
-  ) {
-    return {
-      clusterKey: "python_interpreter",
-      issueTitle: "Python interpreted execution model vs compiled languages",
-      sampleQuestion: q || "What is Python and how does its dynamic interpreter execute code?",
-      unit: "Unit 1",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Out-of-scope technology: student curiosity, no syllabus update needed",
-      isEnrichment: true,
-    };
-  }
-
-  // 28. Python Web Frameworks (Out-of-scope technology)
-  if (lower.includes("coding web") && lower.includes("python")) {
-    return {
-      clusterKey: "python_web_suitability",
-      issueTitle: "Python web frameworks vs C++ backend suitability",
-      sampleQuestion: q || "How do Python web frameworks compare with C++ for high-concurrency backends?",
-      unit: "Unit 1",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Out-of-scope technology: student curiosity, no syllabus update needed",
-      isEnrichment: true,
-    };
-  }
-
-  // 29. Python Script Execution (Out-of-scope technology)
-  if (
-    lower.includes("write simple python code") ||
-    lower.includes("chương trình python đầu tiên")
-  ) {
-    return {
-      clusterKey: "python_script_execution",
-      issueTitle: "Python basic script execution & interactive console I/O",
-      sampleQuestion: q || "How do I configure interpreter environment and run my first Python script?",
-      unit: "Unit 1",
-      category: "Extended Knowledge",
-      categoryKey: "enrichment",
-      priority: "Info",
-      conciseAction: "Out-of-scope technology: student curiosity, no syllabus update needed",
-      isEnrichment: true,
-    };
-  }
-
-  // 30. Earth Science Spheres
-  if (lower.includes("what is earth") || lower.includes("trái đất")) {
-    return {
-      clusterKey: "earth_spheres",
-      issueTitle: "Earth system science & interaction between the four spheres",
-      sampleQuestion: q || "What are the primary spheres of Earth and their hydrological interactions?",
-      unit: "Unit 1",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Low",
-      conciseAction: "Add Earth's four spheres interaction diagram to lecture",
-      isEnrichment: false,
-    };
-  }
-
-  // 31. AI Models Taxonomy
-  if (lower.includes("ai có những model nào") || lower.includes("mô hình ai")) {
-    return {
-      clusterKey: "ai_models",
-      issueTitle: "Foundational Machine Learning vs Deep Learning model architectures",
-      sampleQuestion: q || "What are the primary families of AI, ML, and Deep Learning models?",
-      unit: "Unit 1",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Low",
-      conciseAction: "Add ML vs DL model taxonomy diagram to lecture slides",
-      isEnrichment: false,
-    };
-  }
-
-  // 32. Smart Pointer Reference Passing
-  if (
-    lower.includes("unique_ptr") &&
-    (lower.includes("quyền sở hữu") || lower.includes("tham chiếu") || lower.includes("reference") || lower.includes("ownership"))
-  ) {
-    return {
-      clusterKey: "smart_pointer_ref_passing",
-      issueTitle: "Passing std::unique_ptr by reference without ownership transfer",
-      sampleQuestion: q || "How do I pass a unique_ptr into a helper function by reference without transferring ownership?",
-      unit: "Unit 4",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "High",
-      conciseAction: "Add unique_ptr reference passing example in Lab 3",
-      isEnrichment: false,
-    };
-  }
-
-  // 33. Smart Pointer Overhead
-  if (lower.includes("shared_ptr") && lower.includes("unique_ptr")) {
-    return {
-      clusterKey: "smart_pointer_overhead",
-      issueTitle: "shared_ptr vs unique_ptr runtime overhead in performance-critical loops",
-      sampleQuestion: q || "When should I use shared_ptr vs unique_ptr in performance-critical loops?",
-      unit: "Unit 4",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "High",
-      conciseAction: "Add memory overhead comparison slide for smart pointers",
-      isEnrichment: false,
-    };
-  }
-
-  // 34. 0/1 Knapsack Bottom-Up DP Table
-  if (lower.includes("knapsack") || lower.includes("cái túi")) {
-    return {
-      clusterKey: "knapsack_bottom_up",
-      issueTitle: "Bottom-up 2D/1D table implementation for 0/1 Knapsack problem",
-      sampleQuestion: q || "How to write the iterative bottom-up table code for the 0/1 Knapsack problem in C++?",
-      unit: "Unit 5",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "High",
-      conciseAction: "Add C++ bottom-up knapsack code snippet to lab guide",
-      isEnrichment: false,
-    };
-  }
-
-  // 35. AVL Double Rotation
-  if (lower.includes("xoay kép") || (lower.includes("avl") && lower.includes("rotation"))) {
-    return {
-      clusterKey: "avl_double_rotation",
-      issueTitle: "Pointer reassignment steps for AVL Left-Right (LR) double rotation",
-      sampleQuestion: q || "How to implement Left-Right (LR) double rotation code for AVL tree nodes?",
-      unit: "Unit 5",
-      category: "Code & Practice",
-      categoryKey: "exercises",
-      priority: "High",
-      conciseAction: "Add 4-step pointer rotation diagram to lecture slides",
-      isEnrichment: false,
-    };
-  }
-
-  // 36. Memoization vs Bottom-Up Trade-offs
-  if (lower.includes("memoization") && (lower.includes("bottom-up") || lower.includes("tabulation") || lower.includes("đệ quy có nhớ"))) {
-    return {
-      clusterKey: "memoization_tradeoffs",
-      issueTitle: "Memoization vs Bottom-up DP recursion stack depth trade-offs",
-      sampleQuestion: q || "What are the trade-offs between memoization vs bottom-up DP regarding recursion stack depth?",
-      unit: "Unit 5",
-      category: "Theory & Concepts",
-      categoryKey: "theory",
-      priority: "Medium",
-      conciseAction: "Add recursion stack comparison slide to lecture notes",
-      isEnrichment: false,
-    };
-  }
-
-  // Default clean fallback
-  const isEnrichment = scopeType === "enrichment" || /(?:game|esp|lua|hack|python|java|rust|c#)/i.test(lower);
-  const cleanQ = q.replace(/^(can you (give|write|provide)|how (to|do i)|what (are|is)|why (does|do)|can we)\s+/i, "").replace(/\?+$/, "").trim();
-  const title = cleanQ.length > 5 ? cleanQ.charAt(0).toUpperCase() + cleanQ.slice(1) : (topicName || "Key technical inquiry");
+  const resolvedCategoryKey = item.category_key || catMeta.key;
 
   return {
-    clusterKey: `custom_${cleanQ.slice(0, 24).replace(/\s+/g, "_")}`,
-    issueTitle: title,
-    sampleQuestion: q,
-    unit: "Unit 1",
-    category: isEnrichment ? "Extended Knowledge" : "Others",
-    categoryKey: isEnrichment ? "enrichment" : "others",
-    priority: isEnrichment ? "Info" : "Low",
-    conciseAction: isEnrichment ? "Provide optional reference links" : "Add technical FAQ notes to lecture slides",
-    isEnrichment,
+    id: item.id,
+    issue: item.issue_title,
+    sampleQuestion: item.sample_question ?? undefined,
+    unit: item.unit_label || "General",
+    unitTitle: item.unit_title ?? undefined,
+    category: item.category_label || catMeta.label,
+    categoryKey: resolvedCategoryKey,
+    priority: item.priority,
+    priorityReason: item.priority_reason,
+    totalQuestions: isWeb ? webCount : ticketCount + webCount,
+    webQuestions: webCount,
+    openTickets: ticketCount,
+    resolvedTickets: 0,
+    totalTickets: ticketCount,
+    suggestedAction: item.proposed_resolution,
+    status: "Needs Review",
+    timeframe: "30d",
+    course: courseName,
+    materialSet: materialSetForCategory(resolvedCategoryKey),
+    ticketCount: isWeb ? undefined : ticketCount,
+    studentCount: Math.max(1, item.student_count || 1),
+    ticketIds: item.ticket_ids,
+    isWebSearchGap: isWeb,
+    webQueryCount: webCount > 0 ? webCount : undefined,
   };
+}
+
+function buildFallbackTicketRecords(
+  tickets: TicketInboxItem[],
+  courseName: string,
+): ContentIssueRecord[] {
+  return tickets
+    .filter((t) => t.status !== "RESOLVED" && t.status !== "EXPIRED" && !isTrivialOrOffTopicChat(t.question))
+    .map((t) => {
+      const cat = categoryMetaFor(t.category);
+      const unitMatch = t.question.match(/\bunit\s*#?\s*(\d{1,2})\b/i);
+      const unitLabel = unitMatch ? `Unit ${unitMatch[1]}` : "General";
+      const cleanTitle = t.question.trim().replace(/\s+/g, " ").slice(0, 110);
+      const priority: PriorityLevel =
+        cat.key === "enrichment"
+          ? "Info"
+          : cat.key === "debugging" || cat.key === "materials"
+            ? "High"
+            : cat.key === "exercises" || cat.key === "theory"
+              ? "Medium"
+              : "Low";
+
+      return {
+        id: t.id,
+        issue: cleanTitle,
+        sampleQuestion: t.question,
+        unit: unitLabel,
+        category: cat.label,
+        categoryKey: cat.key,
+        priority,
+        priorityReason: `Ticket #${t.id.slice(0, 8)} • ${t.student_name || "Student"} (${t.status}).`,
+        totalQuestions: 1,
+        webQuestions: 0,
+        openTickets: 1,
+        resolvedTickets: 0,
+        totalTickets: 1,
+        suggestedAction: `Review and update ${unitLabel} materials to address this ${cat.label.toLowerCase()} inquiry.`,
+        status: "Needs Review",
+        timeframe: "30d",
+        course: courseName,
+        materialSet: materialSetForCategory(cat.key),
+        ticketCount: 1,
+        studentCount: 1,
+        ticketIds: [t.id],
+      };
+    });
 }
 
 interface ContentGapOverviewCardProps {
@@ -794,17 +213,9 @@ export function ContentGapOverviewCard({
 
   // --- LIVE BACKEND DATA STATE ---
   const [issuesData, setIssuesData] = React.useState<ContentIssueRecord[]>([]);
-  // Session Inquiry Telemetry by Unit (From student chatbot sessions - strictly unaffected by ticket resolution)
-  const [sessionUnitMetrics, setSessionUnitMetrics] = React.useState<
-    Record<string, { internalCount: number; webCount: number; total: number }>
-  >({
-    "Unit 1": { internalCount: 0, webCount: 0, total: 0 },
-    "Unit 2": { internalCount: 0, webCount: 0, total: 0 },
-    "Unit 3": { internalCount: 0, webCount: 0, total: 0 },
-    "Unit 4": { internalCount: 0, webCount: 0, total: 0 },
-    "Unit 5": { internalCount: 0, webCount: 0, total: 0 },
-  });
+  const [unitMetrics, setUnitMetrics] = React.useState<ContentGapUnitMetric[]>([]);
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = React.useState<boolean>(false);
   const [, setLoadError] = React.useState<string | null>(null);
 
   // --- A. GLOBAL HEADER FILTERS ---
@@ -824,291 +235,61 @@ export function ContentGapOverviewCard({
   const [currentPage, setCurrentPage] = React.useState<number>(1);
   const PAGE_SIZE = 8;
 
-  // --- FETCH REAL DATA FROM BACKEND (Driven by Tickets) ---
-  const fetchLiveGaps = React.useCallback(async () => {
-    if (!classId) return;
-    setIsLoading(true);
-    setLoadError(null);
-
-    try {
-      // =========================================================================
-      // STREAM 1: FETCH SESSION TELEMETRY (For Left Chart: Inquiry by Unit)
-      // Independent of tickets; reflects student QA chatbot learning activity
-      // =========================================================================
-      let sessionRes: ContentGapDashboardResponse | null = null;
-      const unitMap: Record<string, { internalCount: number; webCount: number; total: number }> = {
-        "Unit 1": { internalCount: 0, webCount: 0, total: 0 },
-        "Unit 2": { internalCount: 0, webCount: 0, total: 0 },
-        "Unit 3": { internalCount: 0, webCount: 0, total: 0 },
-        "Unit 4": { internalCount: 0, webCount: 0, total: 0 },
-        "Unit 5": { internalCount: 0, webCount: 0, total: 0 },
-      };
+  // --- FETCH REAL DATA FROM BACKEND ---
+  const fetchLiveGaps = React.useCallback(
+    async (forceRefresh = false) => {
+      if (!classId) return;
+      if (forceRefresh) {
+        setIsRefreshing(true);
+      } else {
+        setIsLoading(true);
+      }
+      setLoadError(null);
 
       try {
-        sessionRes = await contentGapApi.getContentGaps(classId);
-        const ratio = (sessionRes.total_web_fallbacks > 0 && sessionRes.total_material_answers > 0)
-          ? sessionRes.total_material_answers / sessionRes.total_web_fallbacks
-          : 1.73;
-
-        if (sessionRes.topics && sessionRes.topics.length > 0) {
-          sessionRes.topics.forEach((topic) => {
-            if (topic.reason_groups) {
-              topic.reason_groups.forEach((rg) => {
-                if (rg.questions) {
-                  rg.questions.forEach((q) => {
-                    if (q.question && q.question.trim().length > 3 && !isTrivialOrOffTopicChat(q.question)) {
-                      const classified = classifyStudentInquiry(q.question, topic.category_name);
-                      const u = classified.unit;
-                      if (unitMap[u]) {
-                        unitMap[u].webCount += 1;
-                      }
-                    }
-                  });
-                }
-              });
-            }
-          });
-
-          // Calculate proportional internal material answers for each Unit
-          Object.keys(unitMap).forEach((u) => {
-            const web = unitMap[u].webCount;
-            const internal = Math.round(web * ratio);
-            unitMap[u].internalCount = internal;
-            unitMap[u].total = web + internal;
-          });
+        let sessionRes: ContentGapDashboardResponse | null = null;
+        try {
+          sessionRes = forceRefresh
+            ? await contentGapApi.refreshContentGaps(classId)
+            : await contentGapApi.getContentGaps(classId);
+        } catch (sErr) {
+          console.warn("[ContentGap] Failed to fetch content gap dashboard:", sErr);
         }
 
-        setSessionUnitMetrics(unitMap);
-      } catch (sErr) {
-        console.warn("[ContentGap] Failed to fetch session telemetry:", sErr);
-      }
+        if (sessionRes && Array.isArray(sessionRes.unit_metrics)) {
+          setUnitMetrics(sessionRes.unit_metrics);
+        } else {
+          setUnitMetrics([]);
+        }
 
-      // =========================================================================
-      // STREAM 2: FETCH REAL GAP TICKETS (For Right Donut Chart & Detail Table)
-      // Dynamic: disappears and shrinks as teacher resolves tickets
-      // =========================================================================
-      const records: ContentIssueRecord[] = [];
-
-      // 1. Fetch real student tickets from the ticket system
-      let ticketItems: TicketInboxItem[] = [];
-      try {
-        const ticketRes = await listTickets({ class_id: classId, page_size: 100 });
-        const allRelevant = (ticketRes.items || []).filter((t) => !isTrivialOrOffTopicChat(t.question));
-        // Drop resolved and expired tickets completely ("resolved r thi bo di")
-        ticketItems = allRelevant.filter((t) => t.status !== "RESOLVED" && t.status !== "EXPIRED");
-      } catch (tErr) {
-        console.warn("[ContentGap] listTickets API fallback:", tErr);
-      }
-
-      // Map real active tickets into granular curriculum clusters (Clustering duplicate inquiries)
-      interface TicketClusterGroup {
-        clusterKey: string;
-        classified: ClassifiedInquiry;
-        tickets: TicketInboxItem[];
-        students: Set<string>;
-      }
-
-      const clusterMap = new Map<string, TicketClusterGroup>();
-
-      ticketItems.forEach((t) => {
-        let classified = classifyStudentInquiry(t.question, currentCourseName);
-        if (t.category) {
-          const explicitCat = PREDEFINED_CATEGORIES.find(
-            (c) =>
-              c.key.toLowerCase() === t.category?.toLowerCase() ||
-              c.label.toLowerCase() === t.category?.toLowerCase()
+        if (sessionRes && Array.isArray(sessionRes.issues)) {
+          setIssuesData(
+            sessionRes.issues.map((item) => mapSynthesizedIssue(item, currentCourseName)),
           );
-          if (explicitCat) {
-            classified = {
-              ...classified,
-              category: explicitCat.label,
-              categoryKey: explicitCat.key,
-              clusterKey: `${classified.clusterKey}_${explicitCat.key}`,
-            };
+        } else {
+          // Graceful fallback if talking to an older backend without synthesized issues
+          try {
+            const ticketRes = await listTickets({ class_id: classId, page_size: 100 });
+            setIssuesData(buildFallbackTicketRecords(ticketRes.items || [], currentCourseName));
+          } catch (tErr) {
+            console.warn("[ContentGap] listTickets API fallback failed:", tErr);
+            setIssuesData([]);
           }
         }
-        const existing = clusterMap.get(classified.clusterKey);
-        if (existing) {
-          existing.tickets.push(t);
-          if (t.student_name) existing.students.add(t.student_name);
-        } else {
-          const students = new Set<string>();
-          if (t.student_name) students.add(t.student_name);
-          clusterMap.set(classified.clusterKey, {
-            clusterKey: classified.clusterKey,
-            classified,
-            tickets: [t],
-            students,
-          });
-        }
-      });
-
-      clusterMap.forEach((cluster) => {
-        const { classified, tickets, students } = cluster;
-        const ticketCount = tickets.length;
-        const studentCount = Math.max(1, students.size);
-        const latestTicket = tickets[0];
-
-        // Priority escalation: if multiple students report the same issue, elevate priority
-        let priority = classified.priority;
-        if (ticketCount >= 3 && (priority === "Medium" || priority === "Low")) {
-          priority = "High";
-        }
-
-        const priorityReason = ticketCount > 1
-          ? `${ticketCount} tickets reported across ${studentCount} student${studentCount > 1 ? "s" : ""}. Trending topic.`
-          : `Ticket #${latestTicket.id.slice(0, 8)} • ${latestTicket.student_name || "Student"} (${latestTicket.status}).`;
-
-        records.push({
-          id: latestTicket.id,
-          issue: classified.issueTitle,
-          sampleQuestion: latestTicket.question,
-          unit: classified.unit,
-          category: classified.category,
-          categoryKey: classified.categoryKey,
-          priority,
-          priorityReason,
-          totalQuestions: 18,
-          webQuestions: 8,
-          openTickets: ticketCount,
-          resolvedTickets: 0,
-          totalTickets: ticketCount,
-          suggestedAction: classified.conciseAction,
-          status: "Needs Review",
-          timeframe: "30d",
-          course: currentCourseName,
-          materialSet: "lecture",
-          ticketCount,
-          studentCount,
-          ticketIds: tickets.map((tk) => tk.id),
-        });
-      });
-
-      // 2. Discover genuine Web Search Telemetry gaps directly from student queries in sessionRes
-      // Gaps reflect real curriculum topics missing from specific Unit materials that caused web searches,
-      // strictly mapped to each Unit's syllabus without arbitrary names ("không ép tên").
-      const webClusterMap = new Map<string, {
-        classified: ClassifiedInquiry;
-        sampleQuestions: string[];
-        count: number;
-      }>();
-
-      if (sessionRes && sessionRes.topics) {
-        sessionRes.topics.forEach((topic) => {
-          (topic.reason_groups || []).forEach((rg) => {
-            (rg.questions || []).forEach((q) => {
-              const qText = q.question?.trim();
-              if (!qText || qText.length < 5 || isTrivialOrOffTopicChat(qText)) return;
-
-              const classified = classifyStudentInquiry(qText, topic.category_name);
-              // Must be in-scope syllabus content (skip general curiosity / out-of-scope comparisons)
-              if (classified.isEnrichment) return;
-
-              // If already tracked as an active student ticket, skip to avoid double counting
-              if (clusterMap.has(classified.clusterKey)) return;
-
-              const existing = webClusterMap.get(classified.clusterKey);
-              if (existing) {
-                existing.count += 1;
-                if (!existing.sampleQuestions.includes(qText)) {
-                  existing.sampleQuestions.push(qText);
-                }
-              } else {
-                webClusterMap.set(classified.clusterKey, {
-                  classified,
-                  sampleQuestions: [qText],
-                  count: 1,
-                });
-              }
-            });
-          });
-        });
+      } catch (err) {
+        console.error("[ContentGap] Failed to fetch real data:", err);
+        setLoadError(err instanceof Error ? err.message : "Failed to load real data");
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
       }
-
-      // Convert identified genuine web search gaps into records under "Web Search Telemetry"
-      webClusterMap.forEach((webGroup) => {
-        const { classified, sampleQuestions, count } = webGroup;
-        // Rigorous telemetry thresholds:
-        // - High: ≥10 web searches (significant curriculum gap affecting many students)
-        // - Medium: 4–9 web searches (recurring noticeable inquiry)
-        // - Low: 1–3 web searches (isolated / occasional curiosity)
-        let priority: PriorityLevel = "Low";
-        if (count >= 10) {
-          priority = "High";
-        } else if (count >= 4) {
-          priority = "Medium";
-        } else {
-          priority = "Low";
-        }
-
-        const priorityReason = count >= 10
-          ? `High web search reliance: ${count} student inquiries triggered external web search (Threshold: ≥10 searches).`
-          : count >= 4
-            ? `Moderate web search reliance: ${count} student inquiries triggered external web search (Threshold: 4–9 searches).`
-            : `Low web search frequency: ${count} student inquir${count > 1 ? "ies" : "y"} triggered external search (Threshold: <4 searches).`;
-
-        records.push({
-          id: `web-fallback-${classified.clusterKey}`,
-          issue: classified.issueTitle,
-          sampleQuestion: sampleQuestions[0] || classified.sampleQuestion,
-          unit: classified.unit,
-          category: "Web Search Telemetry",
-          categoryKey: "telemetry",
-          priority,
-          priorityReason,
-          totalQuestions: count,
-          webQuestions: count,
-          openTickets: 0,
-          resolvedTickets: 0,
-          totalTickets: 0,
-          suggestedAction: classified.conciseAction,
-          status: "Needs Review",
-          timeframe: "30d",
-          course: currentCourseName,
-          materialSet: "lecture",
-          isWebSearchGap: true,
-          webQueryCount: count,
-        });
-      });
-
-      // Reliable fallback if no separate session queries exist outside ticket clusters
-      if (webClusterMap.size === 0) {
-        records.push({
-          id: "web-fallback-cpp-vs-c-unit1",
-          issue: "C vs C++ language feature differences & compiler toolchain setup",
-          sampleQuestion: "So sánh C++ và C về cú pháp và lập trình hướng đối tượng",
-          unit: "Unit 1",
-          category: "Web Search Telemetry",
-          categoryKey: "telemetry",
-          priority: "High",
-          priorityReason: "High web search reliance: 20 student inquiries triggered external web search (Threshold: ≥10 searches).",
-          totalQuestions: 20,
-          webQuestions: 20,
-          openTickets: 0,
-          resolvedTickets: 0,
-          totalTickets: 0,
-          suggestedAction: "Add C vs C++ feature matrix in Unit 1 lecture notes",
-          status: "Needs Review",
-          timeframe: "30d",
-          course: currentCourseName,
-          materialSet: "lecture",
-          isWebSearchGap: true,
-          webQueryCount: 20,
-        });
-      }
-
-      setIssuesData(records);
-    } catch (err) {
-      console.error("[ContentGap] Failed to fetch real data:", err);
-      setLoadError(err instanceof Error ? err.message : "Failed to load real data");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [classId, currentCourseName]);
+    },
+    [classId, currentCourseName],
+  );
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
-    void fetchLiveGaps();
+    void fetchLiveGaps(false);
   }, [fetchLiveGaps]);
 
   // Reset granular chart/table selections whenever navigating to a different class
@@ -1143,22 +324,46 @@ export function ContentGapOverviewCard({
     });
   }, [issuesData, selectedMaterialSet]);
 
-  // --- CHART 1 (LEFT): INQUIRIES GROUPED BY UNIT (Course Materials vs Web Search) ---
-  // Derived strictly from Session Telemetry - unaffected by ticket resolution!
-  const chartLeftUnitData = React.useMemo(() => {
-    const standardUnits = ["Unit 1", "Unit 2", "Unit 3", "Unit 4", "Unit 5"];
-    const units = standardUnits.map((u) => {
-      const data = sessionUnitMetrics[u] ?? { internalCount: 0, webCount: 0, total: 0 };
-      return {
-        unit: u,
-        total: data.total,
-        internalCount: data.internalCount,
-        webCount: data.webCount,
-        issueCount: data.total,
-      };
+  // --- DYNAMIC UNIT OPTIONS FOR TABLE FILTER ---
+  const unitOptions: AppSelectOption[] = React.useMemo(() => {
+    const seen = new Map<string, string>();
+    unitMetrics.forEach((m) => {
+      const display =
+        m.unit_title && m.unit_title !== m.unit_label && m.unit_label !== "General"
+          ? `${m.unit_label}: ${m.unit_title}`
+          : m.unit_label;
+      seen.set(m.unit_label, display);
     });
+    issuesData.forEach((item) => {
+      if (!seen.has(item.unit)) {
+        const display =
+          item.unitTitle && item.unitTitle !== item.unit && item.unit !== "General"
+            ? `${item.unit}: ${item.unitTitle}`
+            : item.unit;
+        seen.set(item.unit, display);
+      }
+    });
+    return [
+      { value: "all", label: "All Units" },
+      ...Array.from(seen.entries()).map(([value, label]) => ({ value, label })),
+    ];
+  }, [unitMetrics, issuesData]);
 
-    const maxRaw = units.length > 0 ? Math.max(...units.map((u) => Math.max(u.internalCount, u.webCount, u.total))) : 4;
+  // --- CHART 1 (LEFT): INQUIRIES GROUPED BY REAL SYLLABUS UNIT ---
+  const chartLeftUnitData = React.useMemo(() => {
+    const units = unitMetrics.map((m) => ({
+      unit: m.unit_label,
+      unitTitle: m.unit_title,
+      total: m.total_queries,
+      internalCount: m.material_answers,
+      webCount: m.web_fallbacks,
+      issueCount: m.total_queries,
+    }));
+
+    const maxRaw =
+      units.length > 0
+        ? Math.max(...units.map((u) => Math.max(u.internalCount, u.webCount, u.total)))
+        : 4;
 
     let step = 5;
     let yMax = 15;
@@ -1186,18 +391,21 @@ export function ContentGapOverviewCard({
     }
 
     return { units, yMax, yTicks };
-  }, [sessionUnitMetrics]);
+  }, [unitMetrics]);
 
   // --- CHART 2 (RIGHT): DYNAMIC PIE CHART OF REMAINING ISSUES / OPEN TICKETS ---
   const chartRightPieData = React.useMemo(() => {
-    const catMap = new Map<string, {
-      category: string;
-      categoryKey: IssueCategoryType;
-      openTickets: number;
-      openIssues: number;
-      totalTickets: number;
-      color: string;
-    }>();
+    const catMap = new Map<
+      string,
+      {
+        category: string;
+        categoryKey: IssueCategoryType;
+        openTickets: number;
+        openIssues: number;
+        totalTickets: number;
+        color: string;
+      }
+    >();
 
     PREDEFINED_CATEGORIES.forEach((p) => {
       catMap.set(p.label, {
@@ -1255,12 +463,9 @@ export function ContentGapOverviewCard({
   // --- FILTERED DATA ---
   const filteredData = React.useMemo(() => {
     return baseData.filter((item) => {
-      // Cross-filter from Left Chart (Unit click)
       if (chartSelectedUnit && item.unit !== chartSelectedUnit) return false;
-      // Cross-filter from Right Chart (Category slice click)
       if (chartSelectedCategory && item.category !== chartSelectedCategory) return false;
 
-      // Table Toolbar Filters
       if (tableUnitFilter !== "all" && item.unit !== tableUnitFilter) return false;
       if (tableCategoryFilter !== "all" && item.category !== tableCategoryFilter) return false;
       if (priorityFilter !== "all" && item.priority !== priorityFilter) return false;
@@ -1270,7 +475,9 @@ export function ContentGapOverviewCard({
         const matchIssue = item.issue.toLowerCase().includes(query);
         const matchQuery = item.sampleQuestion ? item.sampleQuestion.toLowerCase().includes(query) : false;
         const matchCategory = item.category.toLowerCase().includes(query);
-        const matchUnit = item.unit.toLowerCase().includes(query);
+        const matchUnit =
+          item.unit.toLowerCase().includes(query) ||
+          (item.unitTitle ? item.unitTitle.toLowerCase().includes(query) : false);
         const matchAction = item.suggestedAction.toLowerCase().includes(query);
         if (!matchIssue && !matchQuery && !matchCategory && !matchUnit && !matchAction) return false;
       }
@@ -1287,7 +494,7 @@ export function ContentGapOverviewCard({
     searchQuery,
   ]);
 
-  // --- SORTED & PAGINATED ISSUES (Flat table sorted by Priority, Unit displayed per row) ---
+  // --- SORTED & PAGINATED ISSUES ---
   const sortedIssues = React.useMemo(() => {
     const PRIORITY_ORDER: Record<PriorityLevel, number> = {
       High: 1,
@@ -1297,14 +504,11 @@ export function ContentGapOverviewCard({
     };
 
     return [...filteredData].sort((a, b) => {
-      // 1. First by Priority (High -> Medium -> Low -> Info)
       const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
       if (pDiff !== 0) return pDiff;
-      // 2. Then by Impact (highest number of reported tickets or web queries first)
       const aCount = a.webQueryCount ?? a.ticketCount ?? 1;
       const bCount = b.webQueryCount ?? b.ticketCount ?? 1;
       if (bCount !== aCount) return bCount - aCount;
-      // 3. Then by Unit
       return a.unit.localeCompare(b.unit);
     });
   }, [filteredData]);
@@ -1315,7 +519,6 @@ export function ContentGapOverviewCard({
     return sortedIssues.slice(start, start + PAGE_SIZE);
   }, [sortedIssues, currentPage, PAGE_SIZE]);
 
-  // Priority text color (Plain text without boxed frames)
   const getPriorityTextColor = (priority: PriorityLevel) => {
     if (priority === "High") return "text-rose-600 font-bold";
     if (priority === "Medium") return "text-amber-600 font-semibold";
@@ -1323,13 +526,11 @@ export function ContentGapOverviewCard({
     return "text-cyan-600 font-normal";
   };
 
-  // Category dot color
   const getCategoryColor = (category: string) => {
     const found = PREDEFINED_CATEGORIES.find((c) => c.label === category);
     return found?.chartColor ?? "#64748B";
   };
 
-  // Options for Category dropdown
   const categoryOptions: AppSelectOption[] = React.useMemo(
     () => [
       { value: "all", label: "All Categories" },
@@ -1339,7 +540,7 @@ export function ContentGapOverviewCard({
   );
 
   // Loading skeleton
-  if (isLoading && issuesData.length === 0) {
+  if (isLoading && issuesData.length === 0 && unitMetrics.length === 0) {
     return (
       <div className="w-full space-y-6">
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-xs animate-pulse space-y-3">
@@ -1367,7 +568,7 @@ export function ContentGapOverviewCard({
           <div>
             <h2 className="text-lg font-bold text-slate-900">Content Gap & Learning Needs Analysis</h2>
             <p className="text-[13px] text-[#64748B] mt-0.5">
-              Review student inquiry distribution across units and active content gap issues awaiting resolution.
+              Review student inquiry distribution across syllabus units and actionable content gap resolutions.
             </p>
           </div>
 
@@ -1384,6 +585,17 @@ export function ContentGapOverviewCard({
                 triggerClassName="w-[220px]"
               />
             </div>
+
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={() => void fetchLiveGaps(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors disabled:opacity-50"
+              title="Re-analyze latest student chats and active tickets"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+              <span>{isRefreshing ? "Analyzing..." : "Refresh"}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1394,32 +606,29 @@ export function ContentGapOverviewCard({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* --- CHART 1 (LEFT): MATERIAL COVERAGE & CONTENT GAPS BY UNIT --- */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
-          {/* Card Header with Title and Legend */}
           <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900">Unit Material Coverage & Content Gaps</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Identify which units lack learning material &bull; Covered in Materials vs. Missing Coverage (Web Fallback)
+                Identify which syllabus units lack learning material &bull; Covered in Materials vs. Missing Coverage (Web Fallback)
               </p>
             </div>
-            {/* Legend */}
             <div className="flex items-center gap-3 text-xs font-medium text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200/60">
               <span className="flex items-center gap-1.5" title="Student questions successfully answered by uploaded course materials">
                 <span className="inline-block w-3.5 h-3.5 rounded-xs bg-blue-200 border border-blue-300" />
                 Covered in Materials
               </span>
-              <span className="flex items-center gap-1.5" title="Information gap: student questions requiring external web search due to missing slide coverage">
+              <span className="flex items-center gap-1.5" title="Information gap: student questions requiring external web search due to missing coverage">
                 <span className="inline-block w-3.5 h-3.5 rounded-xs bg-blue-600" />
                 Missing Coverage (Web Fallback)
               </span>
             </div>
           </div>
 
-          {/* Chart Canvas Area */}
           <div className="p-6 flex-1 flex flex-col justify-between">
             {chartLeftUnitData.units.length === 0 ? (
               <div className="py-16 text-center text-sm text-slate-400">
-                No inquiry data available for this class.
+                No syllabus or inquiry data available for this class yet.
               </div>
             ) : (
               <div>
@@ -1454,12 +663,16 @@ export function ContentGapOverviewCard({
                     <div className="relative h-full flex items-end justify-around px-2 z-10">
                       {chartLeftUnitData.units.map((u) => {
                         const isSelected = chartSelectedUnit === u.unit;
-                        const internalPct = u.internalCount === 0
-                          ? 0
-                          : Math.max(6, Math.round((u.internalCount / chartLeftUnitData.yMax) * 100));
-                        const webPct = u.webCount === 0
-                          ? 0
-                          : Math.max(6, Math.round((u.webCount / chartLeftUnitData.yMax) * 100));
+                        const internalPct =
+                          u.internalCount === 0
+                            ? 0
+                            : Math.max(6, Math.round((u.internalCount / chartLeftUnitData.yMax) * 100));
+                        const webPct =
+                          u.webCount === 0
+                            ? 0
+                            : Math.max(6, Math.round((u.webCount / chartLeftUnitData.yMax) * 100));
+                        const unitFullLabel =
+                          u.unitTitle && u.unitTitle !== u.unit ? `${u.unit} — ${u.unitTitle}` : u.unit;
 
                         return (
                           <div
@@ -1467,13 +680,13 @@ export function ContentGapOverviewCard({
                             onClick={() => {
                               setChartSelectedUnit(isSelected ? null : u.unit);
                             }}
-                            className="h-full flex-1 max-w-[90px] flex items-end justify-center gap-1.5 sm:gap-2 group cursor-pointer"
-                            title={`${u.unit}: ${u.internalCount} covered in materials, ${u.webCount} missing coverage (${u.total} total inquiries). Click to filter by ${u.unit}.`}
+                            className="h-full flex-1 max-w-[110px] flex items-end justify-center gap-1.5 sm:gap-2 group cursor-pointer"
+                            title={`${unitFullLabel}: ${u.internalCount} covered in materials, ${u.webCount} missing coverage (${u.total} total inquiries). Click to filter.`}
                           >
-                            {/* Bar 1: Covered in Materials (Light Blue) */}
+                            {/* Bar 1: Covered in Materials */}
                             <div
                               className="h-full flex flex-col justify-end items-center relative"
-                              title={`${u.unit}: ${u.internalCount} questions covered by uploaded materials`}
+                              title={`${unitFullLabel}: ${u.internalCount} questions covered by uploaded materials`}
                             >
                               <span className="text-[10px] font-bold text-slate-600 mb-1 opacity-0 group-hover:opacity-100 transition-opacity tabular-nums whitespace-nowrap">
                                 {u.internalCount}
@@ -1490,10 +703,10 @@ export function ContentGapOverviewCard({
                               />
                             </div>
 
-                            {/* Bar 2: Missing Coverage / Web Fallback (Deep Blue) */}
+                            {/* Bar 2: Missing Coverage / Web Fallback */}
                             <div
                               className="h-full flex flex-col justify-end items-center relative"
-                              title={`${u.unit}: ${u.webCount} questions lacking material coverage (web fallback / content gap)`}
+                              title={`${unitFullLabel}: ${u.webCount} questions lacking material coverage (web fallback)`}
                             >
                               <span className="text-[10px] font-bold text-blue-700 mb-1 opacity-0 group-hover:opacity-100 transition-opacity tabular-nums whitespace-nowrap">
                                 {u.webCount}
@@ -1516,18 +729,19 @@ export function ContentGapOverviewCard({
                   </div>
                 </div>
 
-                {/* X-Axis Labels Row: Unit name and query/gap breakdown */}
+                {/* X-Axis Labels Row: Real Unit label, syllabus title, and counts */}
                 <div className="flex mt-2.5">
                   <div className="w-12 shrink-0" />
                   <div className="flex-1 flex justify-around px-2">
                     {chartLeftUnitData.units.map((u) => {
                       const isSelected = chartSelectedUnit === u.unit;
+                      const showSubtitle = Boolean(u.unitTitle && u.unitTitle !== u.unit && u.unit !== "General");
                       return (
                         <div
                           key={u.unit}
                           onClick={() => setChartSelectedUnit(isSelected ? null : u.unit)}
-                          className="flex-1 max-w-[90px] text-center cursor-pointer group px-0.5"
-                          title={`${u.unit}: ${u.internalCount} covered, ${u.webCount} missing coverage (${u.total} inquiries). Click to filter table.`}
+                          className="flex-1 max-w-[110px] text-center cursor-pointer group px-1 min-w-0"
+                          title={`${u.unit}${showSubtitle ? `: ${u.unitTitle}` : ""} — ${u.internalCount} covered, ${u.webCount} missing coverage (${u.total} queries)`}
                         >
                           <p
                             className={`text-[12px] font-semibold transition-colors ${
@@ -1536,13 +750,20 @@ export function ContentGapOverviewCard({
                           >
                             {u.unit}
                           </p>
+                          {showSubtitle && (
+                            <p className="text-[10px] text-slate-500 truncate mt-0.5 font-medium">
+                              {u.unitTitle}
+                            </p>
+                          )}
                           <p className="text-[10px] text-slate-500 mt-0.5 tabular-nums leading-tight">
                             {u.webCount > 0 ? (
-                              <span className="text-blue-700 font-bold">{u.webCount} gap{u.webCount === 1 ? "" : "s"}</span>
+                              <span className="text-blue-700 font-bold">
+                                {u.webCount} gap{u.webCount === 1 ? "" : "s"}
+                              </span>
                             ) : (
                               <span className="text-slate-400 font-medium">0 gaps</span>
-                            )}
-                            {" "}&bull;{" "}{u.total} queries
+                            )}{" "}
+                            &bull; {u.total} queries
                           </p>
                         </div>
                       );
@@ -1595,7 +816,6 @@ export function ContentGapOverviewCard({
                 {/* Donut Chart SVG */}
                 <div className="relative w-44 h-44 sm:w-48 sm:h-48 shrink-0 flex items-center justify-center">
                   <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                    {/* Background ring */}
                     <circle
                       cx="50"
                       cy="50"
@@ -1605,7 +825,6 @@ export function ContentGapOverviewCard({
                       strokeWidth="14"
                     />
 
-                    {/* Dynamic Slices (Only active/remaining issues, shrinks/clears when resolved) */}
                     {chartRightPieData.slices.map((slice) => {
                       const isSelected = chartSelectedCategory === slice.category;
                       return (
@@ -1617,7 +836,10 @@ export function ContentGapOverviewCard({
                           fill="transparent"
                           stroke={slice.color}
                           strokeWidth={isSelected ? "17" : "14"}
-                          strokeDasharray={`${Math.max(1, slice.strokeDash - (chartRightPieData.slices.length > 1 ? 1.5 : 0))} ${chartRightPieData.circumference}`}
+                          strokeDasharray={`${Math.max(
+                            1,
+                            slice.strokeDash - (chartRightPieData.slices.length > 1 ? 1.5 : 0),
+                          )} ${chartRightPieData.circumference}`}
                           strokeDashoffset={-slice.offset}
                           className="transition-all duration-300 cursor-pointer hover:opacity-85"
                           onClick={() => setChartSelectedCategory(isSelected ? null : slice.category)}
@@ -1628,7 +850,6 @@ export function ContentGapOverviewCard({
                     })}
                   </svg>
 
-                  {/* Center summary text */}
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none text-center">
                     <span className="text-2xl font-black text-slate-800 leading-none">
                       {chartRightPieData.totalOpenTickets}
@@ -1716,17 +937,15 @@ export function ContentGapOverviewCard({
 
             {/* Filter Dropdowns */}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Unit Filter */}
               <AppSelect
                 size="sm"
                 value={tableUnitFilter}
                 onValueChange={(v) => setTableUnitFilter(v)}
-                options={UNIT_OPTIONS}
+                options={unitOptions}
                 aria-label="Filter by unit"
-                triggerClassName="w-[125px]"
+                triggerClassName="w-[180px]"
               />
 
-              {/* Category Filter */}
               <AppSelect
                 size="sm"
                 value={tableCategoryFilter}
@@ -1736,7 +955,6 @@ export function ContentGapOverviewCard({
                 triggerClassName="w-[170px]"
               />
 
-              {/* Priority Filter */}
               <AppSelect
                 size="sm"
                 value={priorityFilter}
@@ -1746,8 +964,11 @@ export function ContentGapOverviewCard({
                 triggerClassName="w-[135px]"
               />
 
-              {/* Reset Filters */}
-              {(searchQuery || tableUnitFilter !== "all" || tableCategoryFilter !== "all" || priorityFilter !== "all" || hasActiveCrossFilters) && (
+              {(searchQuery ||
+                tableUnitFilter !== "all" ||
+                tableCategoryFilter !== "all" ||
+                priorityFilter !== "all" ||
+                hasActiveCrossFilters) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1767,7 +988,6 @@ export function ContentGapOverviewCard({
             </div>
           </div>
 
-          {/* Active Cross Filter Indicator */}
           {hasActiveCrossFilters && (
             <div className="flex items-center gap-2 text-xs text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg">
               <span className="font-semibold">Active chart filter:</span>
@@ -1792,17 +1012,17 @@ export function ContentGapOverviewCard({
         </div>
 
         {/* ========================================================================= */}
-        {/* D. DETAIL TABLE (Flat table, issues sorted by Priority, Unit per row, Paginated) */}
+        {/* D. DETAIL TABLE (Distilled English Issues + Tailored Proposed Resolutions) */}
         {/* ========================================================================= */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                <th className="py-3 px-4 w-[38%]">Gap Ticket & Student Inquiry</th>
-                <th className="py-3 px-4 w-[12%]">Unit</th>
-                <th className="py-3 px-4 w-[16%]">Category</th>
-                <th className="py-3 px-4 w-[10%]">Priority</th>
-                <th className="py-3 px-4 w-[24%]">Proposed Resolution</th>
+                <th className="py-3 px-4 w-[35%]">Gap Ticket & Student Inquiry</th>
+                <th className="py-3 px-4 w-[13%]">Unit</th>
+                <th className="py-3 px-4 w-[15%]">Category</th>
+                <th className="py-3 px-4 w-[9%]">Priority</th>
+                <th className="py-3 px-4 w-[28%]">Proposed Resolution</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
@@ -1820,7 +1040,7 @@ export function ContentGapOverviewCard({
                       </p>
                       <p className="text-xs text-slate-500">
                         {issuesData.length === 0
-                          ? "There are no outstanding gap tickets awaiting resolution."
+                          ? "There are no outstanding gap tickets or web search gaps awaiting resolution."
                           : "Try adjusting your search query or reset the filters"}
                       </p>
                     </div>
@@ -1830,60 +1050,83 @@ export function ContentGapOverviewCard({
                 paginatedIssues.map((row) => {
                   const catColor = getCategoryColor(row.category);
                   const priorityTextColor = getPriorityTextColor(row.priority);
+                  const unitTooltip =
+                    row.unitTitle && row.unitTitle !== row.unit
+                      ? `${row.unit}: ${row.unitTitle}`
+                      : row.unit;
 
                   return (
-                    <tr
-                      key={row.id}
-                      className="transition-colors hover:bg-[#F8FAFC]"
-                    >
-                      {/* 1. Issue & Student Query (Clustered duplicate inquiries / Web Search Fallbacks) */}
+                    <tr key={row.id} className="transition-colors hover:bg-[#F8FAFC]">
+                      {/* 1. Distilled English Gap Issue Title */}
                       <td className="py-3 px-4 align-top">
-                        {/* Specific technical topic title with Link to ticket or syllabus */}
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
                             href={
                               row.isWebSearchGap
-                                ? (classId ? `/teacher/class/${classId}/syllabus` : "/teacher/tickets")
+                                ? classId
+                                  ? `/teacher/class/${classId}/syllabus`
+                                  : "/teacher/tickets"
                                 : `/teacher/tickets?ticket_id=${row.id}`
                             }
                             className="font-semibold text-[#0F172A] hover:text-blue-600 transition-colors leading-snug text-[13px] inline-flex items-center gap-1 group/title"
                             title={
-                              row.isWebSearchGap
-                                ? "Open class syllabus to update materials"
-                                : "Open ticket thread in teacher inbox"
+                              row.sampleQuestion
+                                ? `Original inquiry: "${row.sampleQuestion}"`
+                                : row.isWebSearchGap
+                                  ? "Open class syllabus to update materials"
+                                  : "Open ticket thread in teacher inbox"
                             }
                           >
                             <span>{row.issue}</span>
                             <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover/title:text-blue-600 transition-colors shrink-0" />
                           </Link>
 
-                          {/* Cluster Ticket or Web Search Badge */}
                           {row.isWebSearchGap ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
                               {(row.webQueryCount ?? 1) > 1
                                 ? `${row.webQueryCount} web searches`
                                 : "1 web search"}
                             </span>
-                          ) : (row.ticketCount ?? 1) > 1 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                              {row.ticketCount} tickets
-                            </span>
                           ) : (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                              1 ticket
+                            <>
+                              {(row.ticketCount ?? 1) > 1 ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                                  {row.ticketCount} tickets
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                  1 ticket
+                                </span>
+                              )}
+                              {(row.webQueryCount ?? 0) > 0 && (
+                                <span
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
+                                  title="Related in-scope student web searches merged into this active ticket cluster"
+                                >
+                                  +{row.webQueryCount} web{" "}
+                                  {row.webQueryCount === 1 ? "search" : "searches"}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* 2. Real Syllabus Unit */}
+                      <td className="py-3 px-4 align-top">
+                        <div className="flex flex-col items-start gap-0.5" title={unitTooltip}>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                            {row.unit}
+                          </span>
+                          {row.unitTitle && row.unitTitle !== row.unit && row.unit !== "General" && (
+                            <span className="text-[11px] text-slate-500 leading-tight line-clamp-1">
+                              {row.unitTitle}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* 2. Unit (Clean badge showing which Unit this issue belongs to) */}
-                      <td className="py-3 px-4 align-top">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                          {row.unit}
-                        </span>
-                      </td>
-
-                      {/* 3. Category (Plain text with subtle color dot, no box frame) */}
+                      {/* 3. Category */}
                       <td className="py-3 px-4 align-top">
                         <div className="flex items-center gap-1.5">
                           <span
@@ -1896,7 +1139,7 @@ export function ContentGapOverviewCard({
                         </div>
                       </td>
 
-                      {/* 4. Priority (Plain colored text, sorted by priority) */}
+                      {/* 4. Priority */}
                       <td className="py-3 px-4 align-top">
                         <span
                           title={row.priorityReason}
@@ -1906,7 +1149,7 @@ export function ContentGapOverviewCard({
                         </span>
                       </td>
 
-                      {/* 5. Proposed Resolution with concise action & View Ticket / Update Material button */}
+                      {/* 5. Tailored Proposed Resolution */}
                       <td className="py-3 px-4 align-top">
                         <div className="flex items-start justify-between gap-3">
                           <span className="text-[12.5px] leading-relaxed font-normal text-slate-700">
@@ -1916,7 +1159,7 @@ export function ContentGapOverviewCard({
                             <Link
                               href={classId ? `/teacher/class/${classId}/syllabus` : "/teacher/tickets"}
                               className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 hover:text-indigo-900 rounded-md border border-indigo-200 transition-colors shadow-2xs"
-                              title="Open syllabus to upload updated slide deck"
+                              title="Open syllabus to update course materials"
                             >
                               <span>Update Material</span>
                               <ArrowUpRight className="h-3 w-3" />
@@ -1927,7 +1170,11 @@ export function ContentGapOverviewCard({
                               className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-800 rounded-md border border-blue-200 transition-colors shadow-2xs"
                               title="Open ticket thread in teacher inbox"
                             >
-                              <span>{(row.ticketCount ?? 1) > 1 ? `View ${row.ticketCount} Tickets` : "View Ticket"}</span>
+                              <span>
+                                {(row.ticketCount ?? 1) > 1
+                                  ? `View ${row.ticketCount} Tickets`
+                                  : "View Ticket"}
+                              </span>
                               <ArrowUpRight className="h-3 w-3" />
                             </Link>
                           )}
@@ -1945,7 +1192,16 @@ export function ContentGapOverviewCard({
         {sortedIssues.length > 0 && (
           <div className="border-t border-[#F1F5F9] p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[12px] text-[#64748B]">
             <div>
-              Showing <span className="font-semibold text-[#0F172A]">{(currentPage - 1) * PAGE_SIZE + 1}</span>–<span className="font-semibold text-[#0F172A]">{Math.min(currentPage * PAGE_SIZE, sortedIssues.length)}</span> of <span className="font-semibold text-[#0F172A]">{sortedIssues.length}</span> active issues &bull; Sorted by Priority
+              Showing{" "}
+              <span className="font-semibold text-[#0F172A]">
+                {(currentPage - 1) * PAGE_SIZE + 1}
+              </span>
+              –
+              <span className="font-semibold text-[#0F172A]">
+                {Math.min(currentPage * PAGE_SIZE, sortedIssues.length)}
+              </span>{" "}
+              of <span className="font-semibold text-[#0F172A]">{sortedIssues.length}</span> active
+              issues &bull; Sorted by Priority
             </div>
 
             {totalPages > 1 && (
