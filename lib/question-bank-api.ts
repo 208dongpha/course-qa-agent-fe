@@ -56,13 +56,7 @@ export type BankQuestion = {
   updated_at: string;
 };
 
-export type BankQuestionFilter = {
-  skill_id?: string;
-  question_type?: string;
-  difficulty?: string;
-  status?: string;
-  source_type?: string;
-  search?: string;
+export type BankQuestionListParams = {
   skip?: number;
   limit?: number;
 };
@@ -70,9 +64,6 @@ export type BankQuestionFilter = {
 export type BankQuestionListResponse = {
   total: number;
   items: BankQuestion[];
-  counts_by_difficulty: Record<string, number>;
-  counts_by_type: Record<string, number>;
-  counts_by_status: Record<string, number>;
 };
 
 export type BankQuestionCreatePayload = {
@@ -134,17 +125,11 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 export const questionBankApi = {
-  async list(classId: string, filters?: BankQuestionFilter): Promise<BankQuestionListResponse> {
+  async list(classId: string, params?: BankQuestionListParams): Promise<BankQuestionListResponse> {
     const auth = token();
     const url = new URL(`${API_URL}/api/classes/${classId}/question-bank`);
-    if (filters?.skill_id) url.searchParams.set("skill_id", filters.skill_id);
-    if (filters?.question_type) url.searchParams.set("question_type", filters.question_type);
-    if (filters?.difficulty) url.searchParams.set("difficulty", filters.difficulty);
-    if (filters?.status) url.searchParams.set("status", filters.status);
-    if (filters?.source_type) url.searchParams.set("source_type", filters.source_type);
-    if (filters?.search) url.searchParams.set("search", filters.search);
-    if (filters?.skip !== undefined) url.searchParams.set("skip", String(filters.skip));
-    if (filters?.limit !== undefined) url.searchParams.set("limit", String(filters.limit));
+    if (params?.skip !== undefined) url.searchParams.set("skip", String(params.skip));
+    if (params?.limit !== undefined) url.searchParams.set("limit", String(params.limit));
 
     const res = await fetch(url.toString(), {
       headers: auth ? { Authorization: `Bearer ${auth}` } : {},
