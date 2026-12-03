@@ -178,6 +178,406 @@ const TYPE_CONFIG: Record<
   },
 };
 
+const PAGE_SIZE = 10;
+
+type QuestionFilter = {
+  search: string;
+  type: string;
+  difficulty: string;
+};
+
+type FolderDetailViewProps = {
+  folderQuestions: BankQuestion[];
+  onBack: () => void;
+  onRefresh: () => void;
+  onEdit: (q: BankQuestion) => void;
+  onDelete: (q: BankQuestion) => void;
+};
+
+function FolderDetailView({
+  folderQuestions,
+  onBack,
+  onRefresh,
+  onEdit,
+  onDelete,
+}: FolderDetailViewProps) {
+  const [filter, setFilter] = React.useState<QuestionFilter>({
+    search: "",
+    type: "",
+    difficulty: "",
+  });
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const [expandedIds, setExpandedIds] = React.useState<Record<string, boolean>>({});
+  const listTopRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Reset pagination whenever in-folder filters change
+  React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset page on filter change
+    setCurrentPage(1);
+  }, [filter.search, filter.type, filter.difficulty]);
+
+  const displayedQuestions = React.useMemo(() => {
+    return folderQuestions.filter((q) => {
+      if (filter.search.trim()) {
+        const query = filter.search.toLowerCase();
+        const matchesStem = q.question.toLowerCase().includes(query);
+        const matchesOption = q.options?.some((o) => o.option_text.toLowerCase().includes(query));
+        const matchesExplanation = (q.explanation || "").toLowerCase().includes(query);
+        if (!matchesStem && !matchesOption && !matchesExplanation) return false;
+      }
+      if (filter.type && q.question_type !== filter.type) return false;
+      if (filter.difficulty && getBloomTier(q.difficulty) !== filter.difficulty) return false;
+      return true;
+    });
+  }, [folderQuestions, filter]);
+
+  const totalQuestionsInView = displayedQuestions.length;
+  const totalPages = Math.max(1, Math.ceil(totalQuestionsInView / PAGE_SIZE));
+  const paginatedQuestions = React.useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return displayedQuestions.slice(start, start + PAGE_SIZE);
+  }, [displayedQuestions, currentPage]);
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Top Navigation & Back Button */}
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Skill Folders
+        </button>
+      </div>
+
+      {/* In-Folder Filter Bar */}
+      <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search question stem, explanation..."
+            value={filter.search}
+            onChange={(e) => setFilter((prev) => ({ ...prev, search: e.target.value }))}
+            className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Bloom Level Filter */}
+          <Select
+            value={filter.difficulty || "ALL"}
+            onValueChange={(val) =>
+              setFilter((prev) => ({ ...prev, difficulty: val === "ALL" ? "" : val }))
+            }
+          >
+            <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[170px]">
+              <SelectValue placeholder="All Cognitive Levels" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Cognitive Levels</SelectItem>
+              <SelectItem value="REMEMBER">Remember (Recall & Syntax)</SelectItem>
+              <SelectItem value="UNDERSTAND">Understand (Comprehension)</SelectItem>
+              <SelectItem value="APPLY">Apply (Problem Solving)</SelectItem>
+              <SelectItem value="ANALYZE">Analyze (Optimization)</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Type Filter */}
+          <Select
+            value={filter.type || "ALL"}
+            onValueChange={(val) =>
+              setFilter((prev) => ({ ...prev, type: val === "ALL" ? "" : val }))
+            }
+          >
+            <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[160px]">
+              <SelectValue placeholder="All Question Types" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Question Types</SelectItem>
+              <SelectItem value="SINGLE_CHOICE">Single Choice</SelectItem>
+              <SelectItem value="MULTIPLE_CHOICE">Multiple Choice</SelectItem>
+              <SelectItem value="FILL_IN_BLANK">Fill in Blank</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <button
+            onClick={onRefresh}
+            className="p-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-600 transition"
+            title="Refresh Question List"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Questions List */}
+      {displayedQuestions.length === 0 ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500">
+          <Database className="w-12 h-12 mx-auto text-slate-300 mb-3" />
+          <h3 className="text-base font-semibold text-slate-800">No questions found in this folder</h3>
+          <p className="text-sm mt-1 text-slate-500 max-w-md mx-auto">
+            {filter.search || filter.type || filter.difficulty
+              ? "Try adjusting your cognitive level or search keywords."
+              : "Questions synthesized from Quizzes, imported via Excel, or mined from Student Doubts will appear in this folder."}
+          </p>
+        </div>
+      ) : (
+        <div ref={listTopRef} className="space-y-4">
+          {paginatedQuestions.map((q, idx) => {
+            const globalIdx = (currentPage - 1) * PAGE_SIZE + idx + 1;
+            const isExpanded = !!expandedIds[q.id];
+            const typeConf = TYPE_CONFIG[q.question_type] || {
+              label: q.question_type,
+              badgeBg: "bg-slate-50",
+              badgeText: "text-slate-700 border-slate-200",
+            };
+            const bloomTier = getBloomTier(q.difficulty);
+            const diffConf = DIFFICULTY_CONFIG[bloomTier];
+
+            return (
+              <div
+                key={q.id}
+                className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 transition hover:border-slate-300"
+              >
+                {/* Card Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-400">#{globalIdx}</span>
+
+                    {/* Question Type Badge */}
+                    <span
+                      className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${typeConf.badgeBg} ${typeConf.badgeText}`}
+                    >
+                      {typeConf.label}
+                    </span>
+
+                    {/* Bloom Cognitive Level Badge */}
+                    <span
+                      className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${diffConf.badgeBg} ${diffConf.badgeText}`}
+                      title={diffConf.description}
+                    >
+                      {diffConf.label}
+                    </span>
+
+                    {/* Skill Tag */}
+                    {(q.skill_name || q.skill_code) && (
+                      <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                        {q.skill_name || q.skill_code}
+                      </span>
+                    )}
+
+                    {/* Source Tag (Only for non-default special sources) */}
+                    {q.source_type && q.source_type !== "DOCUMENT" && (
+                      <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-50 text-slate-600 border border-slate-200">
+                        {q.source_type === "CHAT_MISCONCEPTION"
+                          ? "Student Doubts"
+                          : q.source_type === "EXCEL_IMPORT"
+                          ? "Excel Import"
+                          : "Manual"}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-500">{q.points} pt</span>
+
+                    <button
+                      onClick={() => onEdit(q)}
+                      className="p-1.5 text-slate-400 hover:text-indigo-600 transition"
+                      title="Edit question"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => onDelete(q)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 transition"
+                      title="Delete question"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Question Stem */}
+                <div className="pt-3">
+                  <p className="text-base font-semibold text-slate-900 leading-relaxed">
+                    {q.question}
+                  </p>
+                </div>
+
+                {/* Choices (Single / Multiple) */}
+                {q.question_type !== "FILL_IN_BLANK" && q.options && q.options.length > 0 && (
+                  <div className="mt-3.5">
+                    {q.question_type === "MULTIPLE_CHOICE" ? (
+                      /* Multiple Choice: Vertical boxes from top to bottom, NO A B C D, tick into checkboxes */
+                      <div className="flex flex-col space-y-2">
+                        {q.options.map((opt) => (
+                          <div
+                            key={opt.option_label}
+                            className={`w-full p-3 rounded-lg border text-sm flex items-center gap-3 transition-colors ${
+                              opt.is_correct
+                                ? "bg-emerald-50/70 border-emerald-300 text-emerald-950 font-medium"
+                                : "bg-slate-50/40 border-slate-200 text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            {/* Checkbox box control: tick inside when correct */}
+                            <div
+                              className={`w-5 h-5 rounded flex items-center justify-center shrink-0 transition-colors ${
+                                opt.is_correct
+                                  ? "bg-emerald-600 border border-emerald-600 text-white shadow-xs"
+                                  : "border-2 border-slate-300 bg-white"
+                              }`}
+                            >
+                              {opt.is_correct && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                            </div>
+
+                            {/* Option Text (no A B C D) */}
+                            <span className="flex-1 leading-snug">{opt.option_text}</span>
+
+                            {/* Pill indicating correct choice */}
+                            {opt.is_correct && (
+                              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-md shrink-0">
+                                Correct
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      /* Single Choice: Traditional 2-column grid with circular A, B, C, D */
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {q.options.map((opt) => (
+                          <div
+                            key={opt.option_label}
+                            className={`p-2.5 rounded-lg border text-sm flex items-start gap-2.5 transition-colors ${
+                              opt.is_correct
+                                ? "bg-emerald-50/70 border-emerald-300 text-emerald-950 font-medium"
+                                : "bg-slate-50/50 border-slate-200 text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <span
+                              className={`w-5 h-5 flex items-center justify-center rounded-full text-xs font-bold shrink-0 ${
+                                opt.is_correct
+                                  ? "bg-emerald-600 text-white shadow-xs"
+                                  : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {opt.option_label}
+                            </span>
+                            <span className="flex-1 leading-snug">{opt.option_text}</span>
+                            {opt.is_correct && (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 pt-0.5" />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Fill in Blank accepted answers */}
+                {q.question_type === "FILL_IN_BLANK" && (
+                  <div className="mt-3.5 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                    <span className="font-semibold text-foreground">Accepted Answers: </span>
+                    <span className="text-muted-foreground">
+                      {q.correct_answers && q.correct_answers.length > 0
+                        ? q.correct_answers.join(" | ")
+                        : q.rubric || "(Defined in rubric)"}
+                    </span>
+                  </div>
+                )}
+
+                {/* Expandable Explanation & Reference */}
+                {(q.explanation || q.source_reference || q.skill_code || q.skill_name) && (
+                  <div className="mt-4 pt-3 border-t border-slate-100">
+                    <button
+                      onClick={() => toggleExpand(q.id)}
+                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+                    >
+                      {isExpanded ? (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" /> Hide Explanation & Skill
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5" /> View Explanation & Skill Reference
+                        </>
+                      )}
+                    </button>
+
+                    {isExpanded && (
+                      <div className="mt-2.5 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700">
+                        {(q.skill_name || q.skill_code) && (
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900 shrink-0">Skill: </span>
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
+                              {q.skill_name || q.skill_code}
+                            </span>
+                          </div>
+                        )}
+                        {q.explanation && (
+                          <div className={(q.skill_code || q.skill_name) ? "pt-2 border-t border-slate-200/80" : ""}>
+                            <span className="font-semibold text-slate-900">Explanation: </span>
+                            <span className="leading-relaxed">{q.explanation}</span>
+                          </div>
+                        )}
+                        {q.source_reference && (
+                          <div className="pt-2 border-t border-slate-200/80 flex items-center gap-2">
+                            <span className="font-semibold text-slate-900 shrink-0">Source Reference: </span>
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
+                              <BookOpen className="w-3 h-3 text-indigo-600" />
+                              {q.source_reference}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Pagination Controls (10 questions per page) */}
+          {totalPages > 1 && (
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs mt-4">
+              <Pagination
+                page={currentPage}
+                pageCount={totalPages}
+                total={totalQuestionsInView}
+                itemLabel="questions"
+                onChange={(newPage) => {
+                  setCurrentPage(newPage);
+                  requestAnimationFrame(() => {
+                    if (listTopRef.current) {
+                      listTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }
+                    const scrollParent = listTopRef.current?.closest(".overflow-y-auto");
+                    if (scrollParent) {
+                      scrollParent.scrollTo({ top: 0, behavior: "smooth" });
+                    }
+                    if (typeof window !== "undefined") {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }
+                  });
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function QuestionBankPage() {
   const params = useParams();
   const classId = params.id as string;
@@ -194,22 +594,6 @@ export default function QuestionBankPage() {
   const [selectedSkillId, setSelectedSkillId] = React.useState<string | null>(null);
   const [skillSearch, setSkillSearch] = React.useState("");
 
-  // Filters within Detail View
-  const [search, setSearch] = React.useState("");
-  const [typeFilter, setTypeFilter] = React.useState<string>("");
-  const [difficultyFilter, setDifficultyFilter] = React.useState<string>("");
-
-  // Pagination within Detail View (10 questions per page)
-  const PAGE_SIZE = 10;
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const listTopRef = React.useRef<HTMLDivElement | null>(null);
-
-  // Reset pagination whenever folder or filters change
-  React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset page on filter change
-    setCurrentPage(1);
-  }, [selectedSkillId, search, typeFilter, difficultyFilter]);
-
   // Track whether a folder entry was pushed onto the browser history
   const isFolderHistoryPushedRef = React.useRef(false);
 
@@ -224,9 +608,6 @@ export default function QuestionBankPage() {
       // When user clicks the browser back button while inside a folder, return to the folder overview
       isFolderHistoryPushedRef.current = false;
       setSelectedSkillId(null);
-      setSearch("");
-      setTypeFilter("");
-      setDifficultyFilter("");
     };
 
     window.addEventListener("popstate", handlePopState);
@@ -235,9 +616,6 @@ export default function QuestionBankPage() {
 
   const openFolder = React.useCallback((folderId: string) => {
     setSelectedSkillId(folderId);
-    setSearch("");
-    setTypeFilter("");
-    setDifficultyFilter("");
     if (typeof window !== "undefined") {
       isFolderHistoryPushedRef.current = true;
       window.history.pushState({ folderView: true }, "");
@@ -250,9 +628,6 @@ export default function QuestionBankPage() {
       window.history.back();
     } else {
       setSelectedSkillId(null);
-      setSearch("");
-      setTypeFilter("");
-      setDifficultyFilter("");
     }
   }, []);
 
@@ -264,9 +639,6 @@ export default function QuestionBankPage() {
     }, 3500);
     return () => clearTimeout(timer);
   }, [successNotice]);
-
-  // Expanded explanations
-  const [expandedIds, setExpandedIds] = React.useState<Record<string, boolean>>({});
 
   // Modals & Modes
   const [isQuestionModalOpen, setIsQuestionModalOpen] = React.useState(false);
@@ -371,42 +743,13 @@ export default function QuestionBankPage() {
     return skills.find((s) => s.id === selectedSkillId) || null;
   }, [selectedSkillId, skills]);
 
-  // Questions displayed in Detail view
-  const displayedQuestions = React.useMemo(() => {
-    let list: BankQuestion[] = [];
-    if (selectedSkillId === "ALL") {
-      list = questions;
-    } else if (selectedSkillId === "UNASSIGNED") {
-      list = questionsBySkill.unassigned;
-    } else if (selectedSkillId) {
-      list = questionsBySkill.map[selectedSkillId] || [];
-    } else {
-      list = questions;
-    }
-
-    return list.filter((q) => {
-      if (search.trim()) {
-        const query = search.toLowerCase();
-        const matchesStem = q.question.toLowerCase().includes(query);
-        const matchesOption = q.options?.some((o) => o.option_text.toLowerCase().includes(query));
-        if (!matchesStem && !matchesOption) return false;
-      }
-      if (typeFilter && q.question_type !== typeFilter) return false;
-      if (difficultyFilter && getBloomTier(q.difficulty) !== difficultyFilter) return false;
-      return true;
-    });
-  }, [questions, selectedSkillId, questionsBySkill, search, typeFilter, difficultyFilter]);
-
-  const totalQuestionsInView = displayedQuestions.length;
-  const totalPages = Math.max(1, Math.ceil(totalQuestionsInView / PAGE_SIZE));
-  const paginatedQuestions = React.useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE;
-    return displayedQuestions.slice(start, start + PAGE_SIZE);
-  }, [displayedQuestions, currentPage]);
-
-  const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  // Questions belonging to the currently selected folder (empty when on Directory View)
+  const selectedFolderQuestions = React.useMemo(() => {
+    if (!selectedSkillId) return [];
+    if (selectedSkillId === "ALL") return questions;
+    if (selectedSkillId === "UNASSIGNED") return questionsBySkill.unassigned;
+    return questionsBySkill.map[selectedSkillId] || [];
+  }, [questions, selectedSkillId, questionsBySkill]);
 
   const openEditQuestionModal = (q: BankQuestion) => {
     setEditingQuestion(q);
@@ -761,334 +1104,14 @@ export default function QuestionBankPage() {
           </div>
         ) : (
           /* VIEW MODE 2: SKILL DETAIL VIEW (Questions within selected skill folder) */
-          <div className="space-y-4">
-            {/* Top Navigation & Back Button */}
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleBackToOverview}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back to Skill Folders
-              </button>
-            </div>
-
-            {/* In-Folder Filter Bar */}
-            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search question stem, explanation..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Bloom Level Filter */}
-                <Select
-                  value={difficultyFilter || "ALL"}
-                  onValueChange={(val) => setDifficultyFilter(val === "ALL" ? "" : val)}
-                >
-                  <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[170px]">
-                    <SelectValue placeholder="All Cognitive Levels" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Cognitive Levels</SelectItem>
-                    <SelectItem value="REMEMBER">Remember (Recall & Syntax)</SelectItem>
-                    <SelectItem value="UNDERSTAND">Understand (Comprehension)</SelectItem>
-                    <SelectItem value="APPLY">Apply (Problem Solving)</SelectItem>
-                    <SelectItem value="ANALYZE">Analyze (Optimization)</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {/* Type Filter */}
-                <Select
-                  value={typeFilter || "ALL"}
-                  onValueChange={(val) => setTypeFilter(val === "ALL" ? "" : val)}
-                >
-                  <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[160px]">
-                    <SelectValue placeholder="All Question Types" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Question Types</SelectItem>
-                    <SelectItem value="SINGLE_CHOICE">Single Choice</SelectItem>
-                    <SelectItem value="MULTIPLE_CHOICE">Multiple Choice</SelectItem>
-                    <SelectItem value="FILL_IN_BLANK">Fill in Blank</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                <button
-                  onClick={() => reloadData()}
-                  className="p-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-600 transition"
-                  title="Refresh Question List"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Questions List */}
-            {displayedQuestions.length === 0 ? (
-              <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500">
-                <Database className="w-12 h-12 mx-auto text-slate-300 mb-3" />
-                <h3 className="text-base font-semibold text-slate-800">No questions found in this folder</h3>
-                <p className="text-sm mt-1 text-slate-500 max-w-md mx-auto">
-                  {search || typeFilter || difficultyFilter
-                    ? "Try adjusting your cognitive level or search keywords."
-                    : "Questions synthesized from Quizzes, imported via Excel, or mined from Student Doubts will appear in this folder."}
-                </p>
-              </div>
-            ) : (
-              <div ref={listTopRef} className="space-y-4">
-                {paginatedQuestions.map((q, idx) => {
-                  const globalIdx = (currentPage - 1) * PAGE_SIZE + idx + 1;
-                  const isExpanded = !!expandedIds[q.id];
-                  const typeConf = TYPE_CONFIG[q.question_type] || {
-                    label: q.question_type,
-                    badgeBg: "bg-slate-50",
-                    badgeText: "text-slate-700 border-slate-200",
-                  };
-                  const bloomTier = getBloomTier(q.difficulty);
-                  const diffConf = DIFFICULTY_CONFIG[bloomTier];
-
-                  return (
-                    <div
-                      key={q.id}
-                      className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 transition hover:border-slate-300"
-                    >
-                      {/* Card Header */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-semibold text-slate-400">#{globalIdx}</span>
-
-                          {/* Question Type Badge */}
-                          <span
-                            className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${typeConf.badgeBg} ${typeConf.badgeText}`}
-                          >
-                            {typeConf.label}
-                          </span>
-
-                          {/* Bloom Cognitive Level Badge */}
-                          <span
-                            className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${diffConf.badgeBg} ${diffConf.badgeText}`}
-                            title={diffConf.description}
-                          >
-                            {diffConf.label}
-                          </span>
-
-                          {/* Skill Tag */}
-                          {(q.skill_name || q.skill_code) && (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                              {q.skill_name || q.skill_code}
-                            </span>
-                          )}
-
-                          {/* Source Tag (Only for non-default special sources) */}
-                          {q.source_type && q.source_type !== "DOCUMENT" && (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                              {q.source_type === "CHAT_MISCONCEPTION"
-                                ? "Student Doubts"
-                                : q.source_type === "EXCEL_IMPORT"
-                                ? "Excel Import"
-                                : "Manual"}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-slate-500">{q.points} pt</span>
-
-                          <button
-                            onClick={() => openEditQuestionModal(q)}
-                            className="p-1.5 text-slate-400 hover:text-indigo-600 transition"
-                            title="Edit question"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-
-                          <button
-                            onClick={() => setQuestionToDelete(q)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 transition"
-                            title="Delete question"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Question Stem */}
-                      <div className="pt-3">
-                        <p className="text-base font-semibold text-slate-900 leading-relaxed">
-                          {q.question}
-                        </p>
-                      </div>
-
-                      {/* Choices (Single / Multiple) */}
-                      {q.question_type !== "FILL_IN_BLANK" && q.options && q.options.length > 0 && (
-                        <div className="mt-3.5">
-                          {q.question_type === "MULTIPLE_CHOICE" ? (
-                            /* Multiple Choice: Vertical boxes from top to bottom, NO A B C D, tick into checkboxes */
-                            <div className="flex flex-col space-y-2">
-                              {q.options.map((opt) => (
-                                <div
-                                  key={opt.option_label}
-                                  className={`w-full p-3 rounded-lg border text-sm flex items-center gap-3 transition-colors ${
-                                    opt.is_correct
-                                      ? "bg-emerald-50/70 border-emerald-300 text-emerald-950 font-medium"
-                                      : "bg-slate-50/40 border-slate-200 text-slate-700 hover:bg-slate-50"
-                                  }`}
-                                >
-                                  {/* Checkbox box control: tick inside when correct */}
-                                  <div
-                                    className={`w-5 h-5 rounded flex items-center justify-center shrink-0 transition-colors ${
-                                      opt.is_correct
-                                        ? "bg-emerald-600 border border-emerald-600 text-white shadow-xs"
-                                        : "border-2 border-slate-300 bg-white"
-                                    }`}
-                                  >
-                                    {opt.is_correct && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                                  </div>
-
-                                  {/* Option Text (no A B C D) */}
-                                  <span className="flex-1 leading-snug">{opt.option_text}</span>
-
-                                  {/* Pill indicating correct choice */}
-                                  {opt.is_correct && (
-                                    <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-md shrink-0">
-                                      Correct
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            /* Single Choice: Traditional 2-column grid with circular A, B, C, D */
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                              {q.options.map((opt) => (
-                                <div
-                                  key={opt.option_label}
-                                  className={`p-2.5 rounded-lg border text-sm flex items-start gap-2.5 transition-colors ${
-                                    opt.is_correct
-                                      ? "bg-emerald-50/70 border-emerald-300 text-emerald-950 font-medium"
-                                      : "bg-slate-50/50 border-slate-200 text-slate-700 hover:bg-slate-50"
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-5 h-5 flex items-center justify-center rounded-full text-xs font-bold shrink-0 ${
-                                      opt.is_correct
-                                        ? "bg-emerald-600 text-white shadow-xs"
-                                        : "bg-slate-200 text-slate-600"
-                                    }`}
-                                  >
-                                    {opt.option_label}
-                                  </span>
-                                  <span className="flex-1 leading-snug">{opt.option_text}</span>
-                                  {opt.is_correct && (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 pt-0.5" />
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Fill in Blank accepted answers */}
-                      {q.question_type === "FILL_IN_BLANK" && (
-                        <div className="mt-3.5 rounded-lg border border-border bg-muted/40 p-3 text-sm">
-                          <span className="font-semibold text-foreground">Accepted Answers: </span>
-                          <span className="text-muted-foreground">
-                            {q.correct_answers && q.correct_answers.length > 0
-                              ? q.correct_answers.join(" | ")
-                              : q.rubric || "(Defined in rubric)"}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Expandable Explanation & Reference */}
-                      {(q.explanation || q.source_reference || q.skill_code || q.skill_name) && (
-                        <div className="mt-4 pt-3 border-t border-slate-100">
-                          <button
-                            onClick={() => toggleExpand(q.id)}
-                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
-                          >
-                            {isExpanded ? (
-                              <>
-                                <ChevronUp className="w-3.5 h-3.5" /> Hide Explanation & Skill
-                              </>
-                            ) : (
-                              <>
-                                <ChevronDown className="w-3.5 h-3.5" /> View Explanation & Skill Reference
-                              </>
-                            )}
-                          </button>
-
-                          {isExpanded && (
-                            <div className="mt-2.5 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700">
-                              {(q.skill_name || q.skill_code) && (
-                                <div className="flex items-center gap-2">
-                                  <span className="font-semibold text-slate-900 shrink-0">Skill: </span>
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
-                                    {q.skill_name || q.skill_code}
-                                  </span>
-                                </div>
-                              )}
-                              {q.explanation && (
-                                <div className={(q.skill_code || q.skill_name) ? "pt-2 border-t border-slate-200/80" : ""}>
-                                  <span className="font-semibold text-slate-900">Explanation: </span>
-                                  <span className="leading-relaxed">{q.explanation}</span>
-                                </div>
-                              )}
-                              {q.source_reference && (
-                                <div className="pt-2 border-t border-slate-200/80 flex items-center gap-2">
-                                  <span className="font-semibold text-slate-900 shrink-0">Source Reference: </span>
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200/70 text-indigo-900 font-medium text-[11px]">
-                                    <BookOpen className="w-3 h-3 text-indigo-600" />
-                                    {q.source_reference}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* Pagination Controls (10 questions per page) */}
-                {totalPages > 1 && (
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs mt-4">
-                    <Pagination
-                      page={currentPage}
-                      pageCount={totalPages}
-                      total={totalQuestionsInView}
-                      itemLabel="questions"
-                      onChange={(newPage) => {
-                        setCurrentPage(newPage);
-                        requestAnimationFrame(() => {
-                          if (listTopRef.current) {
-                            listTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-                          }
-                          const scrollParent = listTopRef.current?.closest(".overflow-y-auto");
-                          if (scrollParent) {
-                            scrollParent.scrollTo({ top: 0, behavior: "smooth" });
-                          }
-                          if (typeof window !== "undefined") {
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                          }
-                        });
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <FolderDetailView
+            key={selectedSkillId}
+            folderQuestions={selectedFolderQuestions}
+            onBack={handleBackToOverview}
+            onRefresh={() => void reloadData()}
+            onEdit={openEditQuestionModal}
+            onDelete={setQuestionToDelete}
+          />
         )}
       </div>
 
@@ -1175,6 +1198,7 @@ export default function QuestionBankPage() {
                         <SelectItem value="REMEMBER">Remember (Recall & Syntax)</SelectItem>
                         <SelectItem value="UNDERSTAND">Understand (Comprehension)</SelectItem>
                         <SelectItem value="APPLY">Apply (Problem Solving)</SelectItem>
+                        <SelectItem value="ANALYZE">Analyze (Optimization)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
