@@ -180,6 +180,12 @@ const TYPE_CONFIG: Record<
 
 const PAGE_SIZE = 10;
 
+type QuestionFilter = {
+  search: string;
+  type: string;
+  difficulty: string;
+};
+
 type FolderDetailViewProps = {
   folderQuestions: BankQuestion[];
   onBack: () => void;
@@ -195,9 +201,11 @@ function FolderDetailView({
   onEdit,
   onDelete,
 }: FolderDetailViewProps) {
-  const [search, setSearch] = React.useState("");
-  const [typeFilter, setTypeFilter] = React.useState<string>("");
-  const [difficultyFilter, setDifficultyFilter] = React.useState<string>("");
+  const [filter, setFilter] = React.useState<QuestionFilter>({
+    search: "",
+    type: "",
+    difficulty: "",
+  });
   const [currentPage, setCurrentPage] = React.useState(1);
   const [expandedIds, setExpandedIds] = React.useState<Record<string, boolean>>({});
   const listTopRef = React.useRef<HTMLDivElement | null>(null);
@@ -206,22 +214,22 @@ function FolderDetailView({
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset page on filter change
     setCurrentPage(1);
-  }, [search, typeFilter, difficultyFilter]);
+  }, [filter.search, filter.type, filter.difficulty]);
 
   const displayedQuestions = React.useMemo(() => {
     return folderQuestions.filter((q) => {
-      if (search.trim()) {
-        const query = search.toLowerCase();
+      if (filter.search.trim()) {
+        const query = filter.search.toLowerCase();
         const matchesStem = q.question.toLowerCase().includes(query);
         const matchesOption = q.options?.some((o) => o.option_text.toLowerCase().includes(query));
         const matchesExplanation = (q.explanation || "").toLowerCase().includes(query);
         if (!matchesStem && !matchesOption && !matchesExplanation) return false;
       }
-      if (typeFilter && q.question_type !== typeFilter) return false;
-      if (difficultyFilter && getBloomTier(q.difficulty) !== difficultyFilter) return false;
+      if (filter.type && q.question_type !== filter.type) return false;
+      if (filter.difficulty && getBloomTier(q.difficulty) !== filter.difficulty) return false;
       return true;
     });
-  }, [folderQuestions, search, typeFilter, difficultyFilter]);
+  }, [folderQuestions, filter]);
 
   const totalQuestionsInView = displayedQuestions.length;
   const totalPages = Math.max(1, Math.ceil(totalQuestionsInView / PAGE_SIZE));
@@ -254,8 +262,8 @@ function FolderDetailView({
           <input
             type="text"
             placeholder="Search question stem, explanation..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={filter.search}
+            onChange={(e) => setFilter((prev) => ({ ...prev, search: e.target.value }))}
             className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -263,8 +271,10 @@ function FolderDetailView({
         <div className="flex flex-wrap items-center gap-2">
           {/* Bloom Level Filter */}
           <Select
-            value={difficultyFilter || "ALL"}
-            onValueChange={(val) => setDifficultyFilter(val === "ALL" ? "" : val)}
+            value={filter.difficulty || "ALL"}
+            onValueChange={(val) =>
+              setFilter((prev) => ({ ...prev, difficulty: val === "ALL" ? "" : val }))
+            }
           >
             <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[170px]">
               <SelectValue placeholder="All Cognitive Levels" />
@@ -280,8 +290,10 @@ function FolderDetailView({
 
           {/* Type Filter */}
           <Select
-            value={typeFilter || "ALL"}
-            onValueChange={(val) => setTypeFilter(val === "ALL" ? "" : val)}
+            value={filter.type || "ALL"}
+            onValueChange={(val) =>
+              setFilter((prev) => ({ ...prev, type: val === "ALL" ? "" : val }))
+            }
           >
             <SelectTrigger className="h-9 px-3 text-sm bg-white min-w-[160px]">
               <SelectValue placeholder="All Question Types" />
@@ -310,7 +322,7 @@ function FolderDetailView({
           <Database className="w-12 h-12 mx-auto text-slate-300 mb-3" />
           <h3 className="text-base font-semibold text-slate-800">No questions found in this folder</h3>
           <p className="text-sm mt-1 text-slate-500 max-w-md mx-auto">
-            {search || typeFilter || difficultyFilter
+            {filter.search || filter.type || filter.difficulty
               ? "Try adjusting your cognitive level or search keywords."
               : "Questions synthesized from Quizzes, imported via Excel, or mined from Student Doubts will appear in this folder."}
           </p>
