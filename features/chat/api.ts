@@ -1,5 +1,6 @@
 import { apiFetch } from '@/lib/admin-api';
 import { AUTH_TOKEN_KEY } from '@/components/ui/nav-config';
+import { sessionExpiredError } from '@/lib/session-expired';
 import {
   createSseParser,
   type ChatCitation,
@@ -15,6 +16,9 @@ export type ChatQuota = {
   used: number;
   remaining: number | null;
   resets_at: string | null;
+  /** Question word bounds (AI-141); absent on an older backend. */
+  min_words?: number;
+  max_words?: number;
 };
 
 export function getChatQuota(): Promise<ChatQuota> {
@@ -58,6 +62,7 @@ export type WebConsentResult = {
   status: 'accepted' | 'declined' | 'already_consumed';
   answer: string | null;
   citations: WebConsentCitation[];
+  suggested_questions?: string[];
   assistant_message_id: string | null;
 };
 
@@ -90,6 +95,7 @@ export type WebConsentStreamHandlers = {
   onToken: (text: string) => void;
   onRestart?: (message?: string) => void;
   onCitation: (citation: ChatCitation) => void;
+  onSuggestions?: (questions: string[]) => void;
   onDone: (event: ChatDoneEvent) => void;
 };
 
@@ -137,6 +143,7 @@ export async function streamWebConsent(
   }
 
   if (!response.ok) {
+    if (response.status === 401) throw sessionExpiredError();
     const body = (await response.json().catch(() => null)) as {
       detail?: unknown;
     } | null;
@@ -166,6 +173,8 @@ export async function streamWebConsent(
       handlers.onRestart?.(event.message);
     } else if (event.type === 'citation') {
       handlers.onCitation(event.citation);
+    } else if (event.type === 'suggestions') {
+      handlers.onSuggestions?.(event.questions);
     } else if (event.type === 'done') {
       completed = true;
       handlers.onDone(event);

@@ -11,6 +11,7 @@ import { WebConsentPrompt } from './web-consent-prompt';
 import {
   applyWebConsentEvent,
   createWebConsentBubble,
+  noEvidenceConsentMessage,
   upsertMessageById,
   upsertMessageForSession,
   type WebConsentBubble,
@@ -48,6 +49,8 @@ type Message = {
   citations?: ChatCitation[];
   suggestedQuestions?: string[];
   isError?: boolean;
+  /** Persisted history flag: this answer was completed by a web search. */
+  usedWebSearch?: boolean;
   /** The question to re-send when the user retries a failed answer (AC-02). */
   retryText?: string;
 };
@@ -148,6 +151,7 @@ export function ChatWindow({
   const [isTyping, setIsTyping] = React.useState(false); // Waiting state for the first chunk (to show typing indicator)
   const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
   const [pendingConsent, setPendingConsent] = React.useState<ChatConsentOffer | null>(null);
+  const [acceptingConsentId, setAcceptingConsentId] = React.useState<string | null>(null);
   const [consentBusy, setConsentBusy] = React.useState(false);
   const [webStreamingId, setWebStreamingId] = React.useState<string | null>(null);
   const consentControllerRef = React.useRef<AbortController | null>(null);
@@ -180,6 +184,14 @@ export function ChatWindow({
   const streamActiveRef = React.useRef(false);
 
   const currentKey = activeSessionId ?? NEW_CHAT_KEY;
+  const consentNoticeMessage = noEvidenceConsentMessage(messages, pendingConsent, [
+    webStreamingId,
+  ]);
+  // Once the user accepts the web search, the paired notice stays hidden even
+  // after the consent card closes and the web answer replaces it.
+  const [consumedNoticeIds, setConsumedNoticeIds] = React.useState<
+    ReadonlySet<string>
+  >(() => new Set());
   // Stream callbacks are created at send time; this ref always tells them which
   // conversation is actually on screen right now.
   const currentKeyRef = React.useRef(currentKey);
@@ -312,24 +324,57 @@ export function ChatWindow({
           thinkingMs: typeof m.thinking_ms === 'number' ? m.thinking_ms : undefined,
           trace: Array.isArray(m.trace) && m.trace.length > 0 ? m.trace : undefined,
           traceCompleted: true,
+          usedWebSearch: m.used_web_search,
         }));
 
         setMessages(loaded.length > 0 ? loaded : INITIAL_MESSAGES);
+        // A reopened conversation keeps the accepted web answer directly after
+        // the no-evidence notice it replaced. Keep that notice hidden on reload.
+        const acceptedNoticeIds = new Set<string>();
+        loaded.forEach((message, index) => {
+          if (message.role !== 'ai' || message.isError) return;
+          if ((message.citations?.length ?? 0) > 0) return;
+          const next = loaded[index + 1];
+          if (next?.role !== 'ai' || !next.usedWebSearch) return;
+          const noticeQuestion = message.originalQuestion?.trim();
+          const webQuestion = next.originalQuestion?.trim();
+          // Legacy rows without original_question keep the conservative
+          // behavior; when both questions are known and differ, the web answer
+          // replied to a different turn and must not hide this notice.
+          if (noticeQuestion && webQuestion && noticeQuestion !== webQuestion) {
+            return;
+          }
+          acceptedNoticeIds.add(message.id);
+        });
+        if (acceptedNoticeIds.size > 0) {
+          setConsumedNoticeIds((previous) => {
+            const next = new Set(previous);
+            acceptedNoticeIds.forEach((id) => next.add(id));
+            return next;
+          });
+        }
+        const pending = detail.pending_consent;
+        const mappedPending = pending
+          ? {
+              id: pending.id,
+              sessionId: pending.session_id,
+              scopeKind: pending.scope_kind,
+              question: pending.question,
+              queryScope: pending.query_scope,
+              conflictNote: pending.conflict_note ?? null,
+              conflictCitations: (pending.conflict_citations ?? []).map(mapHistoryCitation),
+              expiresAt: pending.expires_at,
+              assistantMessageId: pending.assistant_message_id,
+            }
+          : null;
+        // Full offers always resurface. Legacy missing-scope offers resurface
+        // only when they pair with a no-evidence notice, so a grounded partial
+        // answer keeps its transcript and never regains an old prompt.
         setPendingConsent(
-          detail.pending_consent
-            ? {
-                id: detail.pending_consent.id,
-                sessionId: detail.pending_consent.session_id,
-                scopeKind: detail.pending_consent.scope_kind,
-                question: detail.pending_consent.question,
-                queryScope: detail.pending_consent.query_scope,
-                conflictNote: detail.pending_consent.conflict_note ?? null,
-                conflictCitations: (detail.pending_consent.conflict_citations ?? []).map(
-                  mapHistoryCitation,
-                ),
-                expiresAt: detail.pending_consent.expires_at,
-                assistantMessageId: detail.pending_consent.assistant_message_id,
-              }
+          mappedPending &&
+            (mappedPending.scopeKind === 'full' ||
+              noEvidenceConsentMessage(loaded, mappedPending) !== null)
+            ? mappedPending
             : null,
         );
       })
@@ -428,6 +473,10 @@ export function ChatWindow({
       }));
     },
     onConsent: (offer) => {
+      // Partial answers already show their grounded part. Only the no-evidence
+      // full-question offer remains actionable; legacy missing-scope offers are
+      // ignored instead of prompting for a follow-up web search.
+      if (offer.scopeKind !== 'full') return;
       const context = streamContextRef.current;
       if (!context || currentKeyRef.current !== context.key) return;
       // The offer is persisted before `done`; adopt the real session now so an
@@ -648,6 +697,12 @@ export function ChatWindow({
     const target = pendingConsent;
     if (!target || consentBusy) return;
     setConsentBusy(true);
+    // The notice folded into this card must not resurface once the web answer
+    // replaces the consent card.
+    const pairedNoticeId = consentNoticeMessage?.id;
+    // Hide only this offer while its request runs; the pending offer is kept so
+    // a failure can show the prompt again and require another click.
+    setAcceptingConsentId(target.id);
 
     const bubbleId = nextMsgId();
     const toMessage = (bubble: WebConsentBubble): Message => ({
@@ -660,6 +715,7 @@ export function ChatWindow({
       traceCompleted: bubble.traceCompleted,
       isError: bubble.isError,
       backendMessageId: bubble.backendMessageId,
+      suggestedQuestions: bubble.suggestedQuestions,
       canCreateFeedbackTicket: Boolean(bubble.backendMessageId),
       originalQuestion: target.question,
     });
@@ -704,6 +760,10 @@ export function ChatWindow({
             updateBubble(
               applyWebConsentEvent(bubble, { type: 'citation', citation }),
             ),
+          onSuggestions: (questions) =>
+            updateBubble(
+              applyWebConsentEvent(bubble, { type: 'suggestions', questions }),
+            ),
           onDone: (event) => {
             completed = true;
             updateBubble(applyWebConsentEvent(bubble, event));
@@ -723,6 +783,10 @@ export function ChatWindow({
           citations: uniqueCitations(
             (outcome.result.citations ?? []).map(mapHistoryCitation),
           ),
+          suggestedQuestions:
+            outcome.result.suggested_questions?.length
+              ? outcome.result.suggested_questions
+              : bubble.suggestedQuestions,
           traceCompleted: true,
           backendMessageId: outcome.result.assistant_message_id ?? undefined,
         });
@@ -732,6 +796,14 @@ export function ChatWindow({
         throw new Error('The web answer stream ended unexpectedly.');
       }
 
+      if (pairedNoticeId) {
+        setConsumedNoticeIds((previous) => {
+          if (previous.has(pairedNoticeId)) return previous;
+          const next = new Set(previous);
+          next.add(pairedNoticeId);
+          return next;
+        });
+      }
       setPendingConsent((current) => (current?.id === target.id ? null : current));
       if (currentKeyRef.current === target.sessionId) {
         toast.success('Web search answer added separately below.');
@@ -749,6 +821,7 @@ export function ChatWindow({
         consentControllerRef.current = null;
       }
       setWebStreamingId((current) => (current === bubbleId ? null : current));
+      setAcceptingConsentId((current) => (current === target.id ? null : current));
       setConsentBusy(false);
     }
   };
@@ -884,6 +957,11 @@ export function ChatWindow({
                 </div>
               ) : (
                 messages.map((msg, index) => {
+                  if (
+                    msg.id === consentNoticeMessage?.id ||
+                    consumedNoticeIds.has(msg.id)
+                  )
+                    return null;
                   const isMessageStreaming =
                     (isStreaming && msg.id === activeStreamAnswerId) ||
                     msg.id === webStreamingId;
@@ -951,10 +1029,11 @@ export function ChatWindow({
                   />
               )}
 
-              {pendingConsent && (
+              {pendingConsent && pendingConsent.id !== acceptingConsentId && (
                 <div className="mb-3">
                   <WebConsentPrompt
                     offer={pendingConsent}
+                    notice={consentNoticeMessage?.content}
                     busy={consentBusy}
                     onAccept={handleConsentAccept}
                     onDecline={handleConsentDecline}

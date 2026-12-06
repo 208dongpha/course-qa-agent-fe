@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -32,6 +33,9 @@ import {
   remainingSeconds,
   serverClockOffset,
 } from "@/features/quizzes/quiz-take-utils";
+import { formatScoreOutOfTen } from "@/features/quizzes/quiz-result-format";
+import { useProfile } from "@/features/profile/profile-context";
+import { markQuizAchievementPending, markQuizAchievementPendingAttempt } from "./quiz-achievement-marker";
 import {
   studentQuizApi,
   type AnswerInput,
@@ -39,7 +43,13 @@ import {
   type QuizAttemptResult,
   type QuizAttemptSession,
 } from "@/lib/student-quiz-api";
-import { SkillRadarChart } from "@/features/quizzes/skill-radar-chart";
+
+// AI-187: the radar chart only appears on the result screen, after the attempt
+// is submitted, so it stays out of the quiz-taking first-load bundle.
+const SkillRadarChart = dynamic(
+  () => import("@/features/quizzes/skill-radar-chart").then((m) => m.SkillRadarChart),
+  { ssr: false },
+);
 
 type LocalAnswer = {
   selected_option_labels: string[];
@@ -85,6 +95,8 @@ export function StudentQuizPlayer({
   initialAttemptId?: string;
 }) {
   const router = useRouter();
+  const { profile } = useProfile();
+  const profileId = profile?.id;
   const [session, setSession] = React.useState<QuizAttemptSession | null>(null);
   const [answers, setAnswers] = React.useState<Record<string, LocalAnswer>>({});
   const [index, setIndex] = React.useState(0);
@@ -208,6 +220,15 @@ export function StudentQuizPlayer({
           toInput(answersRef.current),
         );
         applySession(next, false);
+        if (next.status !== "IN_PROGRESS") {
+          if (profileId) {
+            markQuizAchievementPending(profileId, next.attempt_id);
+          } else {
+            // The profile can finish loading after submit. The result page
+            // promotes this attempt-only handoff once it verifies ownership.
+            markQuizAchievementPendingAttempt(next.attempt_id);
+          }
+        }
         if (auto) {
           toast.info("Time is up — your attempt was submitted automatically.");
         } else {
@@ -220,7 +241,7 @@ export function StudentQuizPlayer({
         setSubmitting(false);
       }
     },
-    [applySession],
+    [applySession, profileId],
   );
 
   // A finalized attempt is rendered by AI-154's result page. Redirect both
@@ -415,6 +436,11 @@ export function StudentQuizPlayer({
                 </span>
                 <span>·</span>
                 <span>{current.difficulty}</span>
+                {current.question_type === "MULTIPLE_CHOICE" && (
+                  <span className="font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded text-[11px]">
+                    Checkbox · Select all that apply
+                  </span>
+                )}
                 {answer.is_marked_for_review && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-semibold text-foreground">
                     <Flag className="size-3" /> Marked
@@ -447,7 +473,9 @@ export function StudentQuizPlayer({
                           className="mt-1"
                         />
                         <span className="text-[13.5px] text-[#111111]">
-                          <span className="mr-1.5 font-bold">{option.option_label}.</span>
+                          {current.question_type === "SINGLE_CHOICE" && (
+                            <span className="mr-1.5 font-bold">{option.option_label}.</span>
+                          )}
                           {option.option_text}
                         </span>
                       </label>
@@ -639,8 +667,8 @@ function QuizResult({
           </div>
           <div className="text-right">
             <p className="text-[28px] font-bold leading-none text-[#111111]">
-              {result.total_score}
-              <span className="text-[14px] font-medium text-[#5A5A5A]">/{result.max_score}</span>
+              {formatScoreOutOfTen(result.total_score, result.max_score)}
+              <span className="text-[14px] font-medium text-[#5A5A5A]">/10</span>
             </p>
             <p className="mt-1 text-[12.5px] font-semibold text-[#5A5A5A]">
               {result.percentage}%
@@ -741,10 +769,20 @@ function QuizResult({
               )}
 
               {question.explanation && (
-                <p className="mt-2 rounded-md bg-[#F7F7F7] px-3 py-2 text-[12.5px] text-[#5A5A5A]">
-                  <span className="font-semibold text-[#111111]">Explanation: </span>
-                  {question.explanation}
-                </p>
+                <div className="mt-2 rounded-md bg-[#F7F7F7] px-3 py-2 text-[12.5px] text-[#5A5A5A] space-y-1">
+                  {Boolean(question.skill_name || question.skill_code) && (
+                    <p className="text-xs">
+                      <span className="font-semibold text-[#111111]">Skill: </span>
+                      <span className="font-medium text-indigo-700">
+                        {question.skill_name || question.skill_code}
+                      </span>
+                    </p>
+                  )}
+                  <p>
+                    <span className="font-semibold text-[#111111]">Explanation: </span>
+                    {question.explanation}
+                  </p>
+                </div>
               )}
             </li>
           );

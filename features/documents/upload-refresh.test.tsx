@@ -204,6 +204,43 @@ describe("upload refresh behaviour", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["materials", "unit"])("opens the returned duplicate in a mixed %s upload", async (surface) => {
+    const existing = documentRow({ id: "outside-page", file_name: "Existing.md", version: 7 });
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") return response({ uploaded: [
+        { file_name: "new.md", duplicate: false, document: documentRow({ file_name: "new.md" }), error: null },
+        { file_name: "EXISTING.md", duplicate: true, document: existing, error: null },
+        { file_name: "bad.md", duplicate: false, document: null, error: "Invalid content" },
+      ] });
+      if (url.includes("/syllabus-units")) return response(syllabus());
+      return response({ items: [], total: 0, page: 1, page_size: 10 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const general = surface === "materials";
+    await actAndSettle(() => {
+      root!.render(general ? <ClassMaterials classId="class-1" /> : <SyllabusUnitMaterials classId="class-1" />);
+    });
+    if (general) await actAndSettle(() => findButton(container, "Import materials")!.click());
+    else await actAndSettle(() => container.querySelector<HTMLButtonElement>('button[aria-controls="syllabus-unit-panel-1"]')!.click());
+    const input = general ? uploadInput(container) : unitUploadInput(container);
+    Object.defineProperty(input, "files", {
+      value: ["new.md", "EXISTING.md", "bad.md"].map(name => new File(["notes"], name)),
+      configurable: true,
+    });
+    await actAndSettle(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    if (general) await actAndSettle(() => findButton(container, "Upload for approval")!.click());
+    expect(container.textContent).toContain("bad.md: Invalid content");
+    expect(container.textContent).toContain("EXISTING.md already exists");
+    expect(container.textContent).toContain(general ? "1 file added" : "Added 1 material");
+    await actAndSettle(() => findButton(container, "Open existing")!.click());
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Existing.md");
+    expect(dialog.textContent).toContain("Version 7");
+    await actAndSettle(() => findButton(dialog, "Download")!.click());
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/outside-page/download"))).toBe(true);
+  });
+
   it("keeps the unit spinner from blocking on a slow syllabus refresh", async () => {
     const refreshed = deferred<Response>();
     let syllabusCalls = 0;
@@ -324,7 +361,7 @@ describe("upload refresh behaviour", () => {
     expect(container.textContent).toContain("network down");
   });
 
-  it("surfaces a unit upload warning instead of claiming the file was added", async () => {
+  it("surfaces a unit upload error instead of claiming the file was added", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -335,8 +372,7 @@ describe("upload refresh behaviour", () => {
               {
                 file_name: "unrelated.md",
                 document: null,
-                error: null,
-                warning: "Course relevance: Content does not match this course.",
+                error: "The file is empty.",
               },
             ],
           });
@@ -360,11 +396,11 @@ describe("upload refresh behaviour", () => {
       new File(["note"], "unrelated.md", { type: "text/markdown" }),
     );
 
-    expect(container.textContent).toContain("Content does not match this course.");
+    expect(container.textContent).toContain("The file is empty.");
     expect(container.textContent).not.toContain("Added 1 material");
   });
 
-  it("shows successful files from a mixed warning batch without a reload", async () => {
+  it("shows successful files from a mixed success and error batch without a reload", async () => {
     const refreshed = deferred<Response>();
     let listCalls = 0;
     const uploaded = documentRow({ id: "ok-doc", file_name: "ok.md" });
@@ -380,8 +416,7 @@ describe("upload refresh behaviour", () => {
               {
                 file_name: "warning.md",
                 document: null,
-                error: null,
-                warning: "Course relevance: Content does not match this course.",
+                error: "The file is empty.",
               },
             ],
           });
@@ -515,69 +550,6 @@ describe("upload refresh behaviour", () => {
     expect(doneRow?.textContent).toContain("Pending approval");
     expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
     expect(findButton(container, "Uploading…")).toBeUndefined();
-  });
-
-  it("removes the Uploading row and opens the warning modal for a per-file warning", async () => {
-    const post = deferred<Response>();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const url = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (method === "POST" && url.endsWith("/api/documents/")) return post.promise;
-        if (url.includes("/syllabus-units")) return response(syllabus());
-        if (url.includes("status=processing")) {
-          return response({ items: [], total: 0, page: 1, page_size: 1 });
-        }
-        if (method === "GET" && url.includes("/api/documents/?")) {
-          return response({ items: [], total: 0, page: 1, page_size: 10 });
-        }
-        return response({});
-      }),
-    );
-
-    await actAndSettle(() => {
-      root!.render(<ClassMaterials classId="class-1" />);
-    });
-    await actAndSettle(() => {
-      findButton(container, "Import materials")!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true }),
-      );
-    });
-    await chooseFile(
-      uploadInput(container),
-      new File(["note"], "unrelated.md", { type: "text/markdown" }),
-    );
-    await actAndSettle(() => {
-      findButton(container, "Upload for approval")!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true }),
-      );
-    });
-    expect(tableRow(container, "unrelated.md")?.textContent).toContain("Uploading");
-
-    post.resolve(
-      response(
-        {
-          uploaded: [
-            {
-              file_name: "unrelated.md",
-              document: null,
-              error: null,
-              warning: "Course relevance: Content does not match this course.",
-            },
-          ],
-        },
-        201,
-      ),
-    );
-    await actAndSettle(() => Promise.resolve());
-
-    expect(tableRow(container, "unrelated.md")).toBeUndefined();
-    expect(document.body.textContent).toContain("Content does not match this course.");
-    expect(
-      container.querySelector('button[aria-label="Remove unrelated.md"]'),
-    ).not.toBeNull();
-    expect(container.textContent).not.toContain("Upload successful");
   });
 
   it("removes the Uploading row and reports a per-file error without success", async () => {
